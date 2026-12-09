@@ -22,7 +22,6 @@ export default async function NewTemplatePage() {
   return (
     <main>
       <h1>New task template</h1>
-      <p>Language, starter code and tests are added when the workspace is built (Phase 3).</p>
       <ActionForm action={create} label="New task template">
         <label htmlFor="name">Template name</label>
         <input id="name" name="name" required maxLength={200} />

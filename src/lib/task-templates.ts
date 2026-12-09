@@ -2,7 +2,7 @@ import { and, asc, desc, eq, max } from "drizzle-orm";
 import { z } from "zod";
 import { type Tx, withAgency } from "@/db/agency-scope";
 import type { Db } from "@/db/client";
-import { type RubricCriterion, taskTemplates, taskTemplateVersions } from "@/db/schema";
+import { LANGUAGES, type Language, type RubricCriterion, taskTemplates, taskTemplateVersions } from "@/db/schema";
 import { recordAudit } from "./audit";
 import type { CurrentUser } from "./current-user";
 import { notFound } from "./errors";
@@ -36,6 +36,10 @@ export const versionInput = z.object({
   timeLimitMinutes: z.coerce.number().int().min(5, "At least 5 minutes.").max(240, "At most 240 minutes.").default(30),
   assistantEnabled: z.boolean().default(true),
   rubric: rubricSchema,
+  language: z.enum(LANGUAGES, "Choose a language.").default("python"),
+  starterCode: z.string().max(50_000).default(""),
+  starterTests: z.string().max(50_000).default(""),
+  hiddenTests: z.string().max(50_000).default(""),
 });
 
 export const templateInput = versionInput.extend({
@@ -55,6 +59,10 @@ export interface TemplateVersion {
   timeLimitMinutes: number;
   assistantEnabled: boolean;
   rubric: RubricCriterion[];
+  language: Language;
+  starterCode: string;
+  starterTests: string;
+  hiddenTests: string;
   createdAt: Date;
 }
 
@@ -148,6 +156,10 @@ export async function getTemplate(database: Db, actor: CurrentUser, templateId: 
         timeLimitMinutes: taskTemplateVersions.timeLimitMinutes,
         assistantEnabled: taskTemplateVersions.assistantEnabled,
         rubric: taskTemplateVersions.rubric,
+        language: taskTemplateVersions.language,
+        starterCode: taskTemplateVersions.starterCode,
+        starterTests: taskTemplateVersions.starterTests,
+        hiddenTests: taskTemplateVersions.hiddenTests,
         createdAt: taskTemplateVersions.createdAt,
       })
       .from(taskTemplateVersions)

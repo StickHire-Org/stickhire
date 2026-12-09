@@ -1,0 +1,17 @@
+/**
+ * Scheduled background jobs (pg-boss, on the same Postgres; see ADR 001).
+ * Sandbox code runs do not use pg-boss: the code_runs row is the queue
+ * (see claim_code_run() and ADR 005).
+ *
+ * The queues are created by the database owner during `pnpm db:migrate`
+ * (scripts/migrate.ts). The app and the worker connect as the restricted
+ * app role and can only add and work jobs, never change the queue tables.
+ */
+export const QUEUES = {
+  /** Ends sessions whose time limit has passed and submits their saved work. Every minute. */
+  finalizeSessions: "finalize-sessions",
+  /** Deletes data past its retention period. Daily. */
+  retention: "retention",
+} as const;
+
+export const PGBOSS_SCHEMA = "pgboss";

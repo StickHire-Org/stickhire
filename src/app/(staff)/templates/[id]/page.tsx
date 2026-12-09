@@ -5,6 +5,7 @@ import { ActionForm, type ActionResult } from "@/components/action-form";
 import { db } from "@/db/client";
 import { AppError } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
+import { LANGUAGE_CONFIG } from "@/lib/sandbox/languages";
 import { addTemplateVersion, getTemplate } from "@/lib/task-templates";
 import { runAction } from "../../run-action";
 import { readTemplateFields, TemplateFields } from "../template-fields";
@@ -41,9 +42,22 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
             {v === latest ? " (latest)" : ""}
           </h2>
           <p>
-            {v.timeLimitMinutes} minutes. AI assistant {v.assistantEnabled ? "available" : "not available"}.
+            {LANGUAGE_CONFIG[v.language].label}. {v.timeLimitMinutes} minutes. AI assistant{" "}
+            {v.assistantEnabled ? "available" : "not available"}.
           </p>
           <div className="instructions">{v.instructions}</div>
+          {(
+            [
+              ["Starter code", v.starterCode],
+              ["Starter tests", v.starterTests],
+              ["Hidden tests", v.hiddenTests],
+            ] as const
+          ).map(([label, body]) => (
+            <details key={label}>
+              <summary>{label}</summary>
+              <pre className="output">{body || "(empty)"}</pre>
+            </details>
+          ))}
           <table>
             <caption className="visually-hidden">Rubric for version {v.version}</caption>
             <thead>

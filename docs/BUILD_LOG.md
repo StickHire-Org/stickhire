@@ -2,6 +2,71 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-09: Phase 3, sandbox and telemetry
+
+**Built**
+- **The code sandbox** ([ADR 005](adr/005-code-sandbox.md)). Candidate code runs on the server in a throwaway Docker container with:
+  - no network and a read-only file system
+  - an unprivileged user with all capabilities dropped
+  - limits on time (15 s), memory (256 MB), CPU, processes and output size
+- **A worker process**, `pnpm worker`, separate from the web app and the only process that talks to Docker. It:
+  - takes runs from the `code_runs` table
+  - ends sessions whose time is up, every minute
+  - deletes data past retention, daily
+- **Templates now hold a language** (Python or JavaScript), starter code, starter tests and hidden tests. Hidden tests are never sent to the browser.
+- **The candidate workspace**: the task, the solution and test files, Run tests with the result and output, the AI assistant, a timer, autosave every 10 seconds, and submit with a confirmation. When the time runs out, the work is submitted automatically.
+- **Deadlines.** A session's deadline is its start plus the task's time limit, with 30 seconds' grace for the last save. After that, requests are refused and the session ends as "time expired", at the deadline. This settles ADR 003's open question.
+- **On submission**, the hidden tests run in the sandbox against the final code. The results are stored for the recruiter (shown in Phase 4) and not shown to the candidate.
+- **Telemetry, following the data schema document:**
+  - The browser sends KEY (category, dwell, flight, area), PASTE (length, area) and FOCUS (hidden or visible).
+  - The server writes RUN (status, duration), TEST_RESULT (pass and fail counts) and ASSISTANT (prompt, reply or insert, with its length).
+  - No key values, pasted text, code or prompts are ever stored in telemetry.
+  - The server rejects any event with an extra field and drops events timed outside the session. It caps events at 500 per batch and 50,000 per session.
+- **The assistant conversation** is stored as work product (`assistant_messages`). Inserting a suggestion is recorded as a length only.
+- **Retention.** Telemetry is deleted 90 days after the session ends. Work (files, conversation and run snapshots) is deleted after the agency's setting. Each deletion is written to that agency's audit log.
+- **Database protections:**
+  - Telemetry and the conversation are append-only for the app.
+  - Work files cannot be deleted by the app.
+  - A run's code snapshot cannot be changed.
+  - All new tables have row-level security.
+- **Demo data.** The demo task is now a real synthetic one: a Python function with a discount bug, with starter tests and 4 hidden tests.
+
+**Why some things are the way they are**
+- **Server-side sandbox, not the browser.** Running code in the browser would mean sending the hidden tests there, and results could be faked. See ADR 005 for the options rejected.
+- **The run queue is a table, not Redis.** A run is already a database row, and `FOR UPDATE SKIP LOCKED` makes it a safe queue. It is one less service to run and secure.
+- **Telemetry is append-only.** Telemetry is evidence for integrity flags, so the app can add to it but not change it. Only the retention job deletes it.
+
+**Bugs found and fixed during the phase**
+- Telemetry events with an extra field (such as a key value) were silently stripped instead of rejected. The strict check was on the batch, not on each event. Each event is now strict, and a test sends a key value and expects a refusal.
+- Invalid input to the candidate functions threw before returning a promise, so callers' error handling could miss it. They are now all async.
+- The Python result parser read failure counts from anywhere in the output, so a candidate's code could print `failures=9` and change its own result. It now reads only unittest's final status line.
+- Browser tests ran in parallel and raced for the same user's sign-in email. They now run one at a time.
+
+**Tests**
+- 148 unit and integration tests, all passing. New ones cover:
+  - Sandbox limits against real containers: network blocked, unprivileged user, read-only file system, timeout, memory, process limit and output cut-off.
+  - Autosave, the strict telemetry schema, timing signals off, out-of-window events and caps.
+  - Runs: one at a time, result telemetry, snapshots that cannot change, crash handling.
+  - The assistant: lengths only in telemetry, refused when off, and the conversation cannot be changed.
+  - Ending a session: submission with a real hidden-test run, deadline and grace, and the worker's sweep.
+  - Retention by date, and the output parsers.
+- 9 browser tests, all passing. The new one covers a candidate's full journey with the real worker and sandbox: start, run a failing test, fix the bug and pass, use the assistant and insert its code, submit. The recruiter then sees the session as completed.
+
+**Differences from the documents**
+- FOCUS events store only the visibility state. The document's draft also sends `taskId`, but a session has one task, so the session already identifies it.
+- With timing signals switched off, no KEY, PASTE or FOCUS events are captured at all. RUN, TEST_RESULT and ASSISTANT still are, because they are about the work, not the person's typing.
+- The documents place the workspace in a "sandboxed iframe". It is a normal page with strict headers, because candidate code never runs in the browser (ADR 005). Please confirm this is acceptable.
+
+**Not done**
+- **A real AI assistant.** It is a labelled placeholder until the provider is chosen.
+- **A proper code editor.** The workspace uses plain text areas.
+- **Recruiter views** of runs, work and hidden-test results come in Phase 4, with scoring.
+- **Phase 7 hardening:** gVisor or a separate sandbox host, images pinned by digest, and per-agency run limits.
+- **The erasure workflow** (deleting one candidate's data on request) is still to come. This phase only adds deletion by retention date.
+
+**Open questions**
+- Which AI assistant provider and model? It needs a UK or EU hosting region, a no-training-on-prompts commitment, and a transfer mechanism if data leaves the UK. The compliance framework's sub-processor list and the candidate notice must name it.
+
 ## 2026-12-09: Phase 2, agency flow
 
 **Built**
@@ -35,7 +100,7 @@ One entry per phase: date, what was built, why, and what is not done.
 
 **Open questions**
 - Should templates also come from a StickHire library shared across agencies, or stay agency-owned only? At the moment they are agency-owned.
-- How long a started session may be resumed (from ADR 003; still Phase 3).
+- How long a started session may be resumed (from ADR 003). Answered in Phase 3.
 
 ## 2026-12-09: Phase 1, foundation
 

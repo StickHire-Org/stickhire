@@ -54,13 +54,22 @@ export const SAMPLE_RUBRIC = [
   { name: "Testing", description: "Covers the change.", weight: 40 },
 ];
 
+export interface TaskOptions {
+  language?: "python" | "javascript";
+  timeLimitMinutes?: number;
+  assistantEnabled?: boolean;
+  starterCode?: string;
+  starterTests?: string;
+  hiddenTests?: string;
+}
+
 /** A job role, a one-version template and an open assessment, written by the owner. */
-export async function makeAssessment(agencyId: string, createdBy: string) {
+export async function makeAssessment(agencyId: string, createdBy: string, task: TaskOptions = {}) {
   const [role] = await ownerDb.insert(jobRoles).values({ agencyId, title: `Role ${unique()}`, createdBy }).returning();
   const [template] = await ownerDb.insert(taskTemplates).values({ agencyId, name: `Task ${unique()}`, createdBy }).returning();
   const [version] = await ownerDb
     .insert(taskTemplateVersions)
-    .values({ agencyId, templateId: template!.id, version: 1, instructions: "Synthetic task.", rubric: SAMPLE_RUBRIC, createdBy })
+    .values({ agencyId, templateId: template!.id, version: 1, instructions: "Synthetic task.", rubric: SAMPLE_RUBRIC, createdBy, ...task })
     .returning();
   const [assessment] = await ownerDb
     .insert(assessments)

@@ -72,6 +72,9 @@ jobs:
             exit 1
           fi
       - run: pnpm db:migrate
+      # The sandbox tests and the worker run candidate code in these images.
+      - name: Pull sandbox images
+        run: docker pull python:3.12-alpine && docker pull node:22-alpine
       - name: Unit and integration tests
         run: pnpm test
 
@@ -79,6 +82,7 @@ jobs:
       - name: Seed synthetic data for end-to-end tests
         run: pnpm db:seed
       - run: pnpm exec playwright install --with-deps chromium
+      # Playwright starts the web app and the sandbox worker.
       - name: End-to-end tests
         run: pnpm test:e2e
       - uses: actions/upload-artifact@v4

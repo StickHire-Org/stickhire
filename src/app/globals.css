@@ -37,3 +37,11 @@ fieldset { border: 1px solid var(--border); border-radius: 4px; margin-top: 1rem
 .rubric-row input { min-width: 0; width: 100%; }
 .status { font-weight: 600; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.workspace { max-width: 1400px; }
+.workspace-bar { display: flex; gap: 2rem; align-items: baseline; flex-wrap: wrap; }
+.workspace-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; }
+@media (max-width: 900px) { .workspace-grid { grid-template-columns: 1fr; } }
+textarea.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9rem; min-height: 14rem; tab-size: 4; }
+pre.output { background: #f4f4f5; padding: 0.75rem; overflow: auto; max-height: 20rem; white-space: pre-wrap; font-size: 0.85rem; }
+ol.chat { list-style: none; padding: 0; max-height: 28rem; overflow: auto; }
+ol.chat li { border-bottom: 1px solid var(--border); padding: 0.5rem 0; }

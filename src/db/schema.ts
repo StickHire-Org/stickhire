@@ -12,6 +12,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -53,6 +54,20 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const EVENT_TYPES = ["KEY", "PASTE", "FOCUS", "RUN", "TEST_RESULT", "ASSISTANT"] as const;
 export const KEY_CATEGORIES = ["letter", "digit", "symbol", "delete", "enter", "other"] as const;
 export const AREAS = ["editor", "assistant", "notes", "unknown"] as const;
+
+/** Task languages the sandbox can run (see src/lib/sandbox/languages.ts). */
+export const LANGUAGES = ["python", "javascript"] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+/** Metadata values for the event types added in Phase 3. */
+export const RUN_STATUSES = ["passed", "failed", "error", "timeout"] as const;
+export const ASSISTANT_ACTIONS = ["prompt", "reply", "insert"] as const;
+export const FOCUS_STATES = ["hidden", "visible"] as const;
+
+export const SESSION_END_REASONS = ["submitted", "time_expired"] as const;
+export const WORK_FILES = ["solution", "tests"] as const;
+export const CODE_RUN_KINDS = ["candidate", "submission"] as const;
+export const CODE_RUN_STATUSES = ["queued", "running", ...RUN_STATUSES] as const;
 
 export const OUTCOME_CHECKPOINTS = ["DAY30", "WINDOW_END"] as const;
 export const OUTCOME_RESULTS = ["STAYED", "LEFT", "REBATE"] as const;
@@ -215,7 +230,6 @@ export interface RubricCriterion {
 /**
  * One version of a task. Editing a template writes a new version, so every
  * candidate on an assessment is scored against exactly the same task.
- * Language, starter code and tests are added with the sandbox in Phase 3.
  */
 export const taskTemplateVersions = pgTable(
   "task_template_versions",
@@ -228,6 +242,13 @@ export const taskTemplateVersions = pgTable(
     timeLimitMinutes: integer("time_limit_minutes").notNull().default(30),
     assistantEnabled: boolean("assistant_enabled").notNull().default(true),
     rubric: jsonb("rubric").$type<RubricCriterion[]>().notNull(),
+    // Added in Phase 3 with the sandbox (ADR 005).
+    language: varchar("language", { length: 20 }).$type<Language>().notNull().default("python"),
+    starterCode: text("starter_code").notNull().default(""),
+    // Tests the candidate sees and can edit.
+    starterTests: text("starter_tests").notNull().default(""),
+    // Tests run only on submission, for scoring. Never sent to the candidate.
+    hiddenTests: text("hidden_tests").notNull().default(""),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),
@@ -244,6 +265,7 @@ export const taskTemplateVersions = pgTable(
     check("task_template_versions_version_positive", sql`version >= 1`),
     check("task_template_versions_time_limit_range", sql`time_limit_minutes BETWEEN 5 AND 240`),
     check("task_template_versions_rubric_is_array", sql`jsonb_typeof(rubric) = 'array'`),
+    check("task_template_versions_language_valid", oneOf("language", LANGUAGES)),
   ],
 );
 
@@ -305,8 +327,14 @@ export const assessmentSessions = pgTable(
     // False when timing signals are switched off as a reasonable
     // adjustment; the recruiter then assesses the work alone.
     timingSignalsEnabled: boolean("timing_signals_enabled").notNull().default(true),
+    // started_at plus the task's time limit. The session can be resumed
+    // until then; after it, the session ends and saved work is submitted.
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    endReason: varchar("end_reason", { length: 20 }),
   },
   (t) => [
+    check("assessment_sessions_end_reason_valid", sql`end_reason IS NULL OR ${oneOf("end_reason", SESSION_END_REASONS)}`),
+    check("assessment_sessions_ended_consistent", sql`(ended_at IS NULL) = (end_reason IS NULL)`),
     foreignKey({
       name: "assessment_sessions_assessment_fk",
       columns: [t.assessmentId, t.agencyId],
@@ -384,6 +412,13 @@ export const telemetryEvents = pgTable(
     flightMs: integer("flight_ms"),
     payloadSize: integer("payload_size"),
     area: varchar("area", { length: 20 }),
+    // Phase 3 metadata. Still no content: statuses, counts and durations.
+    focusState: varchar("focus_state", { length: 10 }),
+    runStatus: varchar("run_status", { length: 12 }),
+    durationMs: integer("duration_ms"),
+    passCount: integer("pass_count"),
+    failCount: integer("fail_count"),
+    assistantAction: varchar("assistant_action", { length: 10 }),
   },
   (t) => [
     foreignKey({
@@ -396,11 +431,93 @@ export const telemetryEvents = pgTable(
     check("telemetry_events_area_valid", sql`area IS NULL OR ${oneOf("area", AREAS)}`),
     check(
       "telemetry_events_non_negative",
-      sql`coalesce(dwell_ms, 0) >= 0 AND coalesce(flight_ms, 0) >= 0 AND coalesce(payload_size, 0) >= 0`,
+      sql`coalesce(dwell_ms, 0) >= 0 AND coalesce(flight_ms, 0) >= 0 AND coalesce(payload_size, 0) >= 0 AND coalesce(duration_ms, 0) >= 0 AND coalesce(pass_count, 0) >= 0 AND coalesce(fail_count, 0) >= 0`,
+    ),
+    check("telemetry_events_focus_state_valid", sql`focus_state IS NULL OR ${oneOf("focus_state", FOCUS_STATES)}`),
+    check("telemetry_events_run_status_valid", sql`run_status IS NULL OR ${oneOf("run_status", RUN_STATUSES)}`),
+    check(
+      "telemetry_events_assistant_action_valid",
+      sql`assistant_action IS NULL OR ${oneOf("assistant_action", ASSISTANT_ACTIONS)}`,
     ),
     index("telemetry_events_session_time_idx").on(t.sessionId, t.eventTime),
     // Supports the 90-day retention delete.
     index("telemetry_events_time_idx").on(t.eventTime),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Work product (Phase 3). Kept for the agency's work retention period.
+// ---------------------------------------------------------------------------
+
+const sessionFk = (name: string, t: { sessionId: AnyPgColumn; agencyId: AnyPgColumn }) =>
+  foreignKey({
+    name,
+    columns: [t.sessionId, t.agencyId],
+    foreignColumns: [assessmentSessions.sessionId, assessmentSessions.agencyId],
+  }).onDelete("cascade");
+
+/** The candidate's current solution and tests, autosaved. */
+export const workFiles = pgTable(
+  "work_files",
+  {
+    sessionId: uuid("session_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    file: varchar("file", { length: 20 }).notNull(),
+    content: text("content").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sessionId, t.file] }),
+    sessionFk("work_files_session_fk", t),
+    check("work_files_file_valid", oneOf("file", WORK_FILES)),
+  ],
+);
+
+/** The candidate's conversation with the in-sandbox AI assistant. */
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    sender: varchar("sender", { length: 10 }).notNull(),
+    content: text("content").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    sessionFk("assistant_messages_session_fk", t),
+    check("assistant_messages_sender_valid", sql`sender IN ('candidate', 'assistant')`),
+    index("assistant_messages_session_idx").on(t.sessionId, t.createdAt),
+  ],
+);
+
+/**
+ * One sandbox run. "candidate" runs are the candidate pressing Run tests;
+ * the "submission" run executes the hidden tests once the session ends.
+ * The code that ran is a snapshot, so later edits do not change history.
+ */
+export const codeRuns = pgTable(
+  "code_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    kind: varchar("kind", { length: 12 }).notNull(),
+    status: varchar("status", { length: 12 }).notNull().default("queued"),
+    solution: text("solution").notNull(),
+    tests: text("tests").notNull(),
+    passCount: integer("pass_count"),
+    failCount: integer("fail_count"),
+    durationMs: integer("duration_ms"),
+    output: text("output"),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    sessionFk("code_runs_session_fk", t),
+    check("code_runs_kind_valid", oneOf("kind", CODE_RUN_KINDS)),
+    check("code_runs_status_valid", oneOf("status", CODE_RUN_STATUSES)),
+    index("code_runs_session_idx").on(t.sessionId, t.createdAt),
   ],
 );
 

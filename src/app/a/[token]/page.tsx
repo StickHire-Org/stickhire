@@ -3,9 +3,12 @@ import { cookies } from "next/headers";
 import { ActionForm } from "@/components/action-form";
 import { db } from "@/db/client";
 import { viewCandidateLink } from "@/lib/candidate-links";
+import { loadWorkspace } from "@/lib/candidate-session";
+import { LANGUAGE_CONFIG } from "@/lib/sandbox/languages";
 import { buildNotice, NOTICE_VERSION } from "@/lib/candidate-notice";
 import { startAction } from "./actions";
 import { resumeCookieName } from "./resume-cookie";
+import { Workspace } from "./workspace";
 
 export const metadata: Metadata = { title: "Your assessment", robots: { index: false, follow: false } };
 
@@ -19,7 +22,10 @@ const STOPPED: Record<string, { heading: string; body: string }> = {
     heading: "Already started",
     body: "This assessment was started in another browser or device. If that was you and you cannot get back to it, contact the agency that sent the link and ask for a new one.",
   },
-  completed: { heading: "Assessment finished", body: "You have finished this assessment. Thank you." },
+  completed: {
+    heading: "Assessment finished",
+    body: "Your work has been submitted. Thank you. The agency will be in touch about the next steps.",
+  },
 };
 
 export default async function CandidatePage({ params }: { params: Promise<{ token: string }> }) {
@@ -67,25 +73,31 @@ export default async function CandidatePage({ params }: { params: Promise<{ toke
   }
 
   if (view.state === "in_progress") {
-    const t = view.task;
-    return (
-      <main>
-        <h1>Your assessment: {t.roleTitle}</h1>
-        <p>
-          Started {t.startedAt.toUTCString()}. Time allowed: {t.timeLimitMinutes} minutes.
-          {t.assistantEnabled ? " An AI assistant is available." : ""}
-          {t.timingSignalsEnabled ? "" : " Timing signals are switched off."}
-        </p>
-        <h2>Task</h2>
-        <div className="instructions">{t.instructions}</div>
-        <p className="draft" role="note">
-          The workspace (editor, assistant and submission) is built in the next phase of the prototype.
-        </p>
-      </main>
-    );
+    const loaded = await loadWorkspace(db(), token, resumeSecret);
+    if (loaded.ok) {
+      const w = loaded.value;
+      const lang = LANGUAGE_CONFIG[w.task.language];
+      return (
+        <Workspace
+          token={token}
+          roleTitle={view.task.roleTitle}
+          languageLabel={lang.label}
+          solutionFile={lang.solutionFile}
+          testsFile={lang.testsFile}
+          deadlineAt={w.deadlineAt.toISOString()}
+          instructions={w.task.instructions}
+          assistantEnabled={w.task.assistantEnabled}
+          timingSignalsEnabled={w.timingSignalsEnabled}
+          files={w.files}
+          messages={w.messages}
+          lastRun={w.lastRun}
+        />
+      );
+    }
+    // The time ran out between the two reads: show the finished page.
   }
 
-  const stopped = STOPPED[view.state] ?? STOPPED.invalid!;
+  const stopped = STOPPED[view.state === "in_progress" ? "completed" : view.state] ?? STOPPED.invalid!;
   return (
     <main>
       <h1>{stopped.heading}</h1>

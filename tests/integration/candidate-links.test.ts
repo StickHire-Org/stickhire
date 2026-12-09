@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { agencies, assessmentLinks, assessments, assessmentSessions } from "@/db/schema";
+import { agencies, assessmentLinks, assessments, assessmentSessions, workFiles } from "@/db/schema";
 import { inviteCandidate } from "@/lib/assessments";
 import { revokeCandidateLink, startCandidateSession, viewCandidateLink } from "@/lib/candidate-links";
 import { NOTICE_VERSION } from "@/lib/candidate-notice";
@@ -54,6 +54,18 @@ describe("candidate links", () => {
     expect(await startCandidateSession(appDb, token, { ...START, noticeVersion: "old" })).toEqual({
       status: "notice_changed",
     });
+  });
+
+  it("starting sets the deadline from the time limit and writes the starter files", async () => {
+    const task = await makeAssessment(a.agency.id, a.admin.id, { timeLimitMinutes: 45, starterCode: "STARTER", starterTests: "TESTS" });
+    const { token } = await inviteCandidate(appDb, a.recruiter, { assessmentId: task.assessmentId });
+    const now = new Date("2026-03-01T10:00:00Z");
+    const started = await startCandidateSession(appDb, token, START, now);
+    if (started.status !== "started") throw new Error("expected started");
+    const [s] = await ownerDb.select().from(assessmentSessions).where(eq(assessmentSessions.sessionId, started.sessionId));
+    expect(s?.deadlineAt?.toISOString()).toBe("2026-03-01T10:45:00.000Z");
+    const files = await ownerDb.select().from(workFiles).where(eq(workFiles.sessionId, started.sessionId));
+    expect(Object.fromEntries(files.map((f) => [f.file, f.content]))).toEqual({ solution: "STARTER", tests: "TESTS" });
   });
 
   it("records the notice version and acknowledgement on the session", async () => {
@@ -120,7 +132,7 @@ describe("candidate links", () => {
     const { token } = await invite();
     const started = await startCandidateSession(appDb, token, START);
     if (started.status !== "started") throw new Error("expected started");
-    await ownerDb.update(assessmentSessions).set({ endedAt: new Date() }).where(eq(assessmentSessions.sessionId, started.sessionId));
+    await ownerDb.update(assessmentSessions).set({ endedAt: new Date(), endReason: "submitted" }).where(eq(assessmentSessions.sessionId, started.sessionId));
     expect((await viewCandidateLink(appDb, token, started.resumeSecret)).state).toBe("completed");
   });
 

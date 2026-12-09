@@ -27,7 +27,10 @@ export type AuditAction =
   | "candidate_link.reissued"
   | "candidate_link.started"
   | "candidate_link.resumed"
-  | "candidate_link.revoked";
+  | "candidate_link.revoked"
+  | "session.submitted"
+  | "session.time_expired"
+  | "retention.purged";
 
 export type AuditActor =
   | { kind: "user"; userId: string; role: UserRole }

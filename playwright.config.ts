@@ -10,6 +10,9 @@ const BASE_URL = `http://localhost:${PORT}`;
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: false,
+  // One worker: tests sign in as the same seeded users, and parallel
+  // sign-ins would race for the newest magic link in Mailpit.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
@@ -24,12 +27,23 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], channel: process.env.PW_CHANNEL || undefined },
     },
   ],
-  webServer: {
-    command: `pnpm start -p ${PORT}`,
-    url: `${BASE_URL}/signin`,
-    // Magic links must point at the test server.
-    env: { AUTH_URL: BASE_URL },
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      command: `pnpm start -p ${PORT}`,
+      url: `${BASE_URL}/signin`,
+      // Magic links must point at the test server.
+      env: { AUTH_URL: BASE_URL },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    {
+      // The worker runs candidates' tests in the Docker sandbox (ADR 005).
+      // It has no port, so Playwright waits for its ready line.
+      command: "pnpm worker",
+      wait: { stdout: /Worker ready/ },
+      // Pulling the sandbox images can take a while on a fresh machine.
+      timeout: 300_000,
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+    },
+  ],
 });

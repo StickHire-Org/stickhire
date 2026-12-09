@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Tx, withAgency } from "@/db/agency-scope";
@@ -12,6 +12,8 @@ import {
   taskTemplateVersions,
 } from "@/db/schema";
 import { recordAudit } from "./audit";
+import { DEADLINE_GRACE_SECONDS, endSession, writeStarterFiles } from "./candidate-session";
+import { hashToken, newToken } from "./tokens";
 import { NOTICE_VERSION, type NoticeFacts } from "./candidate-notice";
 import type { CurrentUser } from "./current-user";
 import { forbidden, invalid, notFound } from "./errors";
@@ -36,15 +38,7 @@ import { can } from "./permissions";
 
 export const DEFAULT_LINK_TTL_HOURS = 72;
 
-const TOKEN_BYTES = 32;
-
-export function newToken(): string {
-  return randomBytes(TOKEN_BYTES).toString("base64url");
-}
-
-export function hashToken(token: string): Buffer {
-  return createHash("sha256").update(token, "utf8").digest();
-}
+export { hashToken, newToken };
 
 function looksLikeToken(token: string): boolean {
   return token.length >= 20 && token.length <= 100 && /^[A-Za-z0-9_-]+$/.test(token);
@@ -145,6 +139,8 @@ async function loadLink(tx: Tx, linkId: string, forUpdate: boolean) {
         instructions: taskTemplateVersions.instructions,
         timeLimitMinutes: taskTemplateVersions.timeLimitMinutes,
         assistantEnabled: taskTemplateVersions.assistantEnabled,
+        starterCode: taskTemplateVersions.starterCode,
+        starterTests: taskTemplateVersions.starterTests,
       },
       agency: {
         name: agencies.name,
@@ -233,6 +229,11 @@ export async function viewCandidateLink(
     if (!session) return { state: "invalid" };
     if (session.endedAt) return { state: "completed" };
     if (!resumeMatches(link, resumeSecret)) return { state: "already_started" };
+    if (session.deadlineAt && now.getTime() > session.deadlineAt.getTime() + DEADLINE_GRACE_SECONDS * 1000) {
+      // Time ran out while the candidate was away: end it now and submit the saved work.
+      await endSession(tx, session.sessionId, session.agencyId, "time_expired", session.deadlineAt);
+      return { state: "completed" };
+    }
 
     await recordAudit(tx, {
       actor: { kind: "candidate" },
@@ -305,12 +306,14 @@ export async function startCandidateSession(
         candidateRef: link.candidateRef,
         assessmentId: link.assessmentId,
         startedAt: now,
+        deadlineAt: new Date(now.getTime() + row.task.timeLimitMinutes * 60_000),
         noticeVersion: NOTICE_VERSION,
         noticeAcknowledgedAt: now,
         timingSignalsEnabled,
       })
       .returning({ sessionId: assessmentSessions.sessionId });
     if (!session) throw new Error("Insert returned no row");
+    await writeStarterFiles(tx, session.sessionId, link.agencyId, row.task);
 
     const resumeSecret = newToken();
     await tx
