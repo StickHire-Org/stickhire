@@ -31,7 +31,7 @@ Build the prototype and pilots as **one TypeScript application** on **plain Post
 | Web app and API | Next.js (App Router) with TypeScript, Node 22 LTS, pnpm | One language and one deployment for the candidate workspace, recruiter pages and API routes. |
 | Database | PostgreSQL 16 | Enough for pilot telemetry volumes. Row-level filtering by agency is easy to enforce and test in one place. |
 | Database access and migrations | Drizzle ORM, with migrations kept as plain SQL files | The schema reads as SQL, so it can be reviewed against the data schema document line by line. No hidden query engine. |
-| Authentication | Auth.js with email magic links for agency staff | No passwords to store or leak. The candidate access model is decided separately (see open questions in BUILD_LOG). |
+| Authentication | Auth.js with email magic links for agency staff | No passwords to store or leak. Candidates do not sign in; see ADR 003. |
 | Background jobs | pg-boss | Runs on the same PostgreSQL, so retention deletes, outcome reminders and scoring jobs need no extra infrastructure. Jobs are transactional with the data they change. |
 | Tests | Vitest (unit and integration), Playwright (end to end) | Standard TypeScript tools; integration tests run against a real PostgreSQL in Docker. |
 | CI | GitHub Actions | Lint, type check, migrations and tests on every push. |

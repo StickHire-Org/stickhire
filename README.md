@@ -4,17 +4,9 @@ Telemetry and AI-fraud assessment for boutique UK tech recruitment agencies. Can
 
 ## Status
 
-Repository setup only. No application code yet. Phase 1 (foundation) is next.
+Phase 1 (foundation) is built: database schema and migrations, staff sign-in by magic link, roles, agency isolation and the audit log. See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 
-## Documents
-
-- `docs/`: source documents (product architecture and data schema, compliance and data protection framework, technical innovation design).
-- `docs/adr/`: architecture decision records. Start with [ADR 001](docs/adr/001-single-typescript-stack.md), which sets the stack.
-- [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
-
-## Stack
-
-Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss, Vitest and Playwright, GitHub Actions, Docker. Hosting on AWS London (eu-west-2). See ADR 001 for the reasons.
+**Prototype. Synthetic data only** until a DPIA is complete.
 
 ## Ground rules
 
@@ -22,3 +14,63 @@ Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss, Vitest and
 - No solely automated hiring decisions. Integrity flags go to a human reviewer and never lower a score automatically.
 - Synthetic data only until a DPIA is complete. All seed data is labelled as synthetic.
 - No secrets in the repository.
+
+## Run it locally
+
+Needs Node 22, pnpm 9 and Docker.
+
+```sh
+pnpm install
+cp .env.example .env              # then set AUTH_SECRET: openssl rand -base64 32
+docker compose up -d --wait       # Postgres 16 on port 5433, Mailpit on 8025
+pnpm db:migrate
+pnpm db:seed                      # synthetic agencies A and B
+pnpm dev
+```
+
+Open http://localhost:3000 and sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
+
+Synthetic accounts: `admin@agency-a.example`, `recruiter@agency-a.example`, the same for `agency-b`, and `staff@stickhire.example` (StickHire staff, no agency access).
+
+To add a real agency later (after the DPIA): `pnpm create-agency --name "Name" --admin-email admin@agency.example`.
+
+## Tests
+
+```sh
+pnpm lint && pnpm typecheck
+pnpm test                         # unit and integration tests (resets the stickhire_test database)
+pnpm build && pnpm test:e2e       # browser tests against the seeded synthetic data
+```
+
+On macOS 12, Playwright's own Chromium is not available. Use the installed Google Chrome: `PW_CHANNEL=chrome pnpm test:e2e`.
+
+CI (GitHub Actions) runs all of these on every push and pull request.
+
+## How it fits together
+
+| Path | What it is |
+|---|---|
+| `src/db/schema.ts` | Tables, from *Product Architecture and Data Schema* |
+| `drizzle/` | SQL migrations. `0001_security.sql` is hand-written: row-level security, the append-only audit log |
+| `src/db/agency-scope.ts` | `withAgency()`: every read or write of agency data goes through it |
+| `src/lib/permissions.ts` | What each role may do, in one table |
+| `src/lib/audit.ts` | Writes to the audit log |
+| `src/lib/team.ts` | Adding users, changing roles, deactivating |
+| `src/lib/candidate-links.ts` | Candidate access by single-use link |
+| `src/auth.ts` | Staff sign-in (Auth.js, email magic links) |
+| `src/app/` | Pages |
+
+Roles: **agency admin** (team and audit log, plus everything a recruiter does), **recruiter** (candidates and integrity flag review), **StickHire staff** (no default access to agency data). Candidates have no account; they use a single-use link.
+
+## Documents
+
+- `docs/`: source documents (product architecture and data schema, compliance and data protection framework, technical innovation design).
+- `docs/adr/`: architecture decision records.
+  - [001](docs/adr/001-single-typescript-stack.md): one TypeScript codebase on plain PostgreSQL
+  - [002](docs/adr/002-agency-isolation-with-row-level-security.md): agency isolation with row-level security
+  - [003](docs/adr/003-candidate-access-by-single-use-link.md): candidate access by single-use link
+- [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
+
+## Stack
+
+Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss (from Phase 3), Vitest and Playwright, GitHub Actions, Docker. Hosting on AWS London (eu-west-2). See ADR 001 for the reasons.

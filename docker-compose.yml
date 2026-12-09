@@ -1,0 +1,30 @@
+# Local development and test services. Credentials here are for local use
+# only and never reach a deployed environment.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: stickhire
+      POSTGRES_PASSWORD: stickhire_local_only
+      POSTGRES_DB: stickhire
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./scripts/db:/stickhire-db:ro
+      - ./scripts/db/init-local.sh:/docker-entrypoint-initdb.d/init-local.sh:ro
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stickhire"]
+      interval: 2s
+      retries: 20
+
+  # Catches every email sent in development and tests, including magic links.
+  # Web UI at http://localhost:8025
+  mail:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  db-data:

@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: stickhire
+          POSTGRES_PASSWORD: stickhire_ci_only
+          POSTGRES_DB: stickhire
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stickhire"
+          --health-interval 2s
+          --health-retries 20
+      mail:
+        image: axllent/mailpit:latest
+        ports: ["1025:1025", "8025:8025"]
+
+    env:
+      DATABASE_URL: postgres://stickhire_app:stickhire_app_ci_only@localhost:5433/stickhire
+      DATABASE_OWNER_URL: postgres://stickhire:stickhire_ci_only@localhost:5433/stickhire
+      TEST_DATABASE_URL: postgres://stickhire_app:stickhire_app_ci_only@localhost:5433/stickhire_test
+      TEST_DATABASE_OWNER_URL: postgres://stickhire:stickhire_ci_only@localhost:5433/stickhire_test
+      EMAIL_SERVER: smtp://localhost:1025
+      EMAIL_FROM: StickHire CI <no-reply@stickhire.example>
+      AUTH_TRUST_HOST: "true"
+      PGPASSWORD: stickhire_ci_only
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # A fresh secret per run; nothing secret is stored in the repo.
+      - name: Generate auth secret
+        run: echo "AUTH_SECRET=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
+      - name: Create test database and app role
+        run: |
+          psql -h localhost -p 5433 -U stickhire -d stickhire -c "CREATE DATABASE stickhire_test"
+          for db in stickhire stickhire_test; do
+            psql -h localhost -p 5433 -U stickhire -d "$db" -v ON_ERROR_STOP=1 \
+              -v app_password=stickhire_app_ci_only -v dbname="$db" -f scripts/db/app-role.sql
+          done
+
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Check migrations match the schema
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain drizzle/)" ]; then
+            echo "src/db/schema.ts changed without a migration. Run pnpm db:generate and commit it."
+            git status --porcelain drizzle/
+            exit 1
+          fi
+      - run: pnpm db:migrate
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - run: pnpm build
+      - name: Seed synthetic data for end-to-end tests
+        run: pnpm db:seed
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
