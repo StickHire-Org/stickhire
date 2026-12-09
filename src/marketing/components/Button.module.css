@@ -1,0 +1,33 @@
+.button {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+
+.regular {
+  font-size: 17px;
+  padding: 16px 28px;
+}
+
+.small {
+  font-size: 15px;
+  padding: 12px 20px;
+}
+
+.navy {
+  background: var(--navy);
+  color: var(--page);
+}
+.navy:hover {
+  background: var(--navy-hover);
+}
+
+.yellow {
+  background: var(--note-yellow);
+  color: var(--navy);
+}
+.yellow:hover {
+  background: var(--note-yellow-hover);
+}

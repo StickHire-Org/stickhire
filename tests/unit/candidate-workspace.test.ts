@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRemaining, keyCategory, splitReply } from "@/app/a/[token]/helpers";
+import { formatRemaining, keyCategory, splitReply } from "@/app/(app)/a/[token]/helpers";
 import { LANGUAGE_CONFIG } from "@/lib/sandbox/languages";
 
 describe("keyCategory", () => {

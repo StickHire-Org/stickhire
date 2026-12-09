@@ -1,0 +1,65 @@
+/* Base styles for the marketing site only. The staff and candidate app has
+   its own root layout and styles (src/app/(app)/globals.css). */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--text);
+  background: var(--page);
+  /* Notes that overhang photos must never cause sideways scrolling. */
+  overflow-x: clip;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 3px;
+}
+
+/* A navy ring cannot be seen on navy, so use yellow there. */
+.on-navy a:focus-visible,
+.on-navy button:focus-visible,
+footer a:focus-visible {
+  outline-color: var(--note-yellow);
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--gutter);
+  top: -100px;
+  z-index: 10;
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--navy);
+  color: var(--page);
+  font-weight: 700;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

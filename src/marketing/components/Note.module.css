@@ -1,0 +1,71 @@
+.note {
+  position: relative;
+  display: inline-block;
+}
+
+.body {
+  display: block;
+  background: var(--note-fill);
+  color: var(--note-ink);
+  border-radius: 0.12em 0.12em 0 0.12em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* The lifted corner. Its outline is the same for every peel size. */
+.flap {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--peel-size);
+  height: var(--peel-size);
+  clip-path: polygon(100% 0, 83.5% 23.5%, 65.3% 45.3%, 45.3% 65.3%, 23.5% 83.5%, 0 100%, 13% 30%, 35% 9%);
+}
+
+.shadow {
+  background: var(--peel-shadow);
+  opacity: 0.4;
+  transform: translate(-0.06em, -0.06em);
+}
+
+.peel {
+  background: var(--note-peel);
+}
+
+.yellow {
+  --note-fill: var(--note-yellow);
+  --note-peel: var(--peel);
+  --note-ink: var(--navy);
+}
+.sky {
+  --note-fill: var(--sky);
+  --note-peel: var(--sky-peel);
+  --note-ink: var(--navy);
+}
+.mint {
+  --note-fill: var(--mint);
+  --note-peel: var(--mint-peel);
+  --note-ink: var(--navy);
+}
+.navy {
+  --note-fill: var(--navy);
+  --note-peel: var(--navy-peel);
+  --note-ink: var(--page);
+}
+
+.highlight {
+  margin-left: 0.05em;
+}
+
+.logo {
+  display: inline-block;
+  line-height: 1;
+}
+
+.logoHire {
+  font-weight: var(--weight-display-light);
+}

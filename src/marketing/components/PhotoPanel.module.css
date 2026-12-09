@@ -1,0 +1,41 @@
+.panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 440px;
+  border-radius: 36px;
+  overflow: hidden;
+  background: var(--navy);
+}
+
+.photo {
+  object-fit: cover;
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgb(var(--navy-rgb) / 0.95) 0%,
+    rgb(var(--navy-rgb) / 0.82) 45%,
+    rgb(var(--navy-rgb) / 0.15) 100%
+  );
+}
+
+.content {
+  position: relative;
+  max-width: 640px;
+  padding: 56px;
+  color: var(--page);
+}
+
+@media (max-width: 640px) {
+  .content {
+    padding: 40px 24px;
+  }
+  /* On a narrow panel the text covers the whole photo, so darken it evenly. */
+  .shade {
+    background: rgb(var(--navy-rgb) / 0.85);
+  }
+}
