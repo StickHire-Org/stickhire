@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Secrets: never commit these (hard rule 8)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local data: no real candidate data in the repo (hard rule 6)
+/data/
+*.dump
+*.sql.gz
+
+# OS and editor files
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
