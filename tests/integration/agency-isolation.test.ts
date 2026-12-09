@@ -1,0 +1,120 @@
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { withAgency } from "@/db/agency-scope";
+import { assessmentSessions, placementOutcomes, telemetryEvents } from "@/db/schema";
+import { appDb, asAgency, makeAgency, ownerDb, expectDbError } from "../helpers/db";
+
+/**
+ * Row-level security: the database itself keeps agencies apart, even when
+ * a query has no WHERE clause.
+ */
+describe("agency isolation (row-level security)", () => {
+  let a: Awaited<ReturnType<typeof makeAgency>>;
+  let b: Awaited<ReturnType<typeof makeAgency>>;
+  let sessionA: string;
+  let sessionB: string;
+
+  beforeAll(async () => {
+    a = await makeAgency();
+    b = await makeAgency();
+    // Fixtures written by the owner, which is not subject to RLS.
+    for (const [agency, set] of [
+      [a.agency.id, (id: string) => (sessionA = id)],
+      [b.agency.id, (id: string) => (sessionB = id)],
+    ] as const) {
+      const [s] = await ownerDb
+        .insert(assessmentSessions)
+        .values({ agencyId: agency, candidateRef: crypto.randomUUID(), assessmentId: crypto.randomUUID() })
+        .returning();
+      set(s!.sessionId);
+      await ownerDb.insert(telemetryEvents).values({
+        eventTime: new Date(),
+        sessionId: s!.sessionId,
+        agencyId: agency,
+        eventType: "KEY",
+        keyCategory: "letter",
+        dwellMs: 80,
+        flightMs: 120,
+        area: "editor",
+      });
+      await ownerDb.insert(placementOutcomes).values({
+        sessionId: s!.sessionId,
+        agencyId: agency,
+        checkpoint: "WINDOW_END",
+        result: "STAYED",
+      });
+    }
+  });
+
+  for (const table of ["assessment_sessions", "telemetry_events", "placement_outcomes"]) {
+    it(`${table}: an agency sees only its own rows, even with no WHERE clause`, async () => {
+      const rows = await asAgency<{ agency_id: string }>(a.agency.id, sql.raw(`select agency_id from ${table}`));
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.agency_id === a.agency.id)).toBe(true);
+    });
+
+    it(`${table}: with no agency context, no rows are visible`, async () => {
+      const rows = await asAgency(null, sql.raw(`select * from ${table}`));
+      expect(rows).toHaveLength(0);
+    });
+  }
+
+  it("agencies: an agency sees only itself", async () => {
+    const rows = await asAgency<{ id: string }>(a.agency.id, sql`select id from agencies`);
+    expect(rows.map((r) => r.id)).toEqual([a.agency.id]);
+  });
+
+  it("a query for another agency's session by id returns nothing", async () => {
+    const rows = await asAgency(a.agency.id, sql`select * from assessment_sessions where session_id = ${sessionB}`);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("an agency cannot insert a row for another agency", async () => {
+    await expectDbError(
+      withAgency(appDb, a.agency.id, (tx) =>
+        tx.insert(assessmentSessions).values({
+          agencyId: b.agency.id,
+          candidateRef: crypto.randomUUID(),
+          assessmentId: crypto.randomUUID(),
+        }),
+      ),
+      /row-level security/,
+    );
+  });
+
+  it("an agency cannot update or delete another agency's rows (they are invisible)", async () => {
+    const updated = await withAgency(appDb, a.agency.id, (tx) =>
+      tx.execute(sql`update assessment_sessions set client_summary = 'x' where session_id = ${sessionB}`),
+    );
+    expect(updated.rowCount).toBe(0);
+    const deleted = await withAgency(appDb, a.agency.id, (tx) =>
+      tx.execute(sql`delete from telemetry_events where session_id = ${sessionB}`),
+    );
+    expect(deleted.rowCount).toBe(0);
+  });
+
+  it("telemetry cannot point at a session that belongs to another agency", async () => {
+    // Even the owner is stopped, by the (session_id, agency_id) foreign key.
+    await expectDbError(
+      ownerDb.insert(telemetryEvents).values({
+        eventTime: new Date(),
+        sessionId: sessionB,
+        agencyId: a.agency.id,
+        eventType: "PASTE",
+        payloadSize: 10,
+      }),
+      /foreign key/,
+    );
+  });
+
+  it("the agency context does not leak into the next transaction on a pooled connection", async () => {
+    await asAgency(a.agency.id, sql`select 1`);
+    const rows = await asAgency(null, sql`select current_agency_id() as id`);
+    expect(rows).toEqual([{ id: null }]);
+  });
+
+  it("sessionA is visible to agency A", async () => {
+    const rows = await asAgency(a.agency.id, sql`select * from assessment_sessions where session_id = ${sessionA}`);
+    expect(rows).toHaveLength(1);
+  });
+});

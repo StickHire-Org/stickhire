@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { can, PERMISSIONS } from "@/lib/permissions";
+
+describe("permissions", () => {
+  it("lets agency admins manage the team and read the audit log", () => {
+    expect(can("agency_admin", "team.manage")).toBe(true);
+    expect(can("agency_admin", "audit.view")).toBe(true);
+  });
+
+  it("lets recruiters review flags and invite candidates, but not manage the team or read the audit log", () => {
+    expect(can("recruiter", "flags.review")).toBe(true);
+    expect(can("recruiter", "candidates.invite")).toBe(true);
+    expect(can("recruiter", "team.view")).toBe(false);
+    expect(can("recruiter", "team.manage")).toBe(false);
+    expect(can("recruiter", "audit.view")).toBe(false);
+  });
+
+  it("gives StickHire staff no default access to agency features", () => {
+    for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
+      expect(can("stickhire_staff", permission)).toBe(false);
+    }
+  });
+});

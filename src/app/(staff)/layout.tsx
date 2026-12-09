@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { signOut } from "@/auth";
+import { can } from "@/lib/permissions";
+import { requireUser } from "@/lib/session";
+
+async function signOutAction() {
+  "use server";
+  await signOut({ redirectTo: "/signin" });
+}
+
+export default async function StaffLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireUser();
+  return (
+    <>
+      <header className="site">
+        <span className="brand">StickHire</span>
+        <nav aria-label="Main" className="inline">
+          <Link href="/dashboard">Dashboard</Link>
+          {can(user.role, "team.view") && <Link href="/team">Team</Link>}
+          {can(user.role, "audit.view") && <Link href="/audit">Audit log</Link>}
+        </nav>
+        <form action={signOutAction}>
+          <button type="submit" className="secondary">
+            Sign out
+          </button>
+        </form>
+      </header>
+      {children}
+    </>
+  );
+}

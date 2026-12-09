@@ -1,0 +1,30 @@
+import type { UserRole } from "@/db/schema";
+
+/**
+ * What each role may do. One table, checked on the server for every page
+ * and action, so the rules are in one place and easy to review.
+ *
+ * - agency_admin: manages the agency's team and can read its audit log,
+ *   and can do everything a recruiter can.
+ * - recruiter: works with candidates and reviews integrity flags. Flag
+ *   decisions are recorded under the recruiter's own user ID.
+ * - stickhire_staff: StickHire employees. No default access to any
+ *   agency's data.
+ *
+ * Candidates are not a user role. They reach one assessment through a
+ * single-use link (see src/lib/candidate-links.ts).
+ */
+export const PERMISSIONS = {
+  "dashboard.view": ["agency_admin", "recruiter"],
+  "team.view": ["agency_admin"],
+  "team.manage": ["agency_admin"],
+  "audit.view": ["agency_admin"],
+  "candidates.invite": ["agency_admin", "recruiter"],
+  "flags.review": ["agency_admin", "recruiter"],
+} as const satisfies Record<string, readonly UserRole[]>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export function can(role: UserRole, permission: Permission): boolean {
+  return (PERMISSIONS[permission] as readonly UserRole[]).includes(role);
+}
