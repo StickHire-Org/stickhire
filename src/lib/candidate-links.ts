@@ -1,28 +1,37 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { withAgency } from "@/db/agency-scope";
+import { type Tx, withAgency } from "@/db/agency-scope";
 import type { Db } from "@/db/client";
-import { assessmentLinks, assessmentSessions } from "@/db/schema";
+import {
+  agencies,
+  assessmentLinks,
+  assessments,
+  assessmentSessions,
+  jobRoles,
+  taskTemplateVersions,
+} from "@/db/schema";
 import { recordAudit } from "./audit";
+import { NOTICE_VERSION, type NoticeFacts } from "./candidate-notice";
 import type { CurrentUser } from "./current-user";
 import { forbidden, invalid, notFound } from "./errors";
 import { can } from "./permissions";
 
 /**
- * Candidate access by single-use link. Candidates have no account and
- * StickHire never stores their email address: the agency sends the link.
+ * Candidate access by single-use link (ADR 003). Candidates have no account
+ * and StickHire never stores their email address: the agency sends the link.
  *
  * - The token is 32 random bytes (256 bits). Only its SHA-256 hash is
  *   stored, so a database leak does not reveal working links. A fast hash
  *   is enough because the token is random, not a guessable password.
+ * - Opening the link shows the candidate notice. Nothing starts until the
+ *   candidate confirms they have read it.
  * - A link can start a session once. Starting returns a separate resume
- *   secret for the candidate's browser to keep (Phase 3 puts it in a
- *   cookie), so a refresh or dropped connection resumes the same session.
- *   Anyone else holding the link cannot start a second session.
+ *   secret that the candidate's browser keeps in a cookie, so a refresh or
+ *   dropped connection resumes the same session. Anyone else holding the
+ *   link cannot start a second session.
  * - Expiry stops new starts. It does not cut off a session in progress.
- * - The agency can revoke a link and issue a new one, for example after a
- *   lost connection on a different device or as a reasonable adjustment.
+ * - The agency can revoke a link and issue a new one.
  */
 
 export const DEFAULT_LINK_TTL_HOURS = 72;
@@ -37,43 +46,57 @@ export function hashToken(token: string): Buffer {
   return createHash("sha256").update(token, "utf8").digest();
 }
 
-export const createLinkInput = z.object({
-  assessmentId: z.uuid(),
-  candidateRef: z.uuid(),
-  ttlHours: z.number().int().min(1).max(24 * 30).default(DEFAULT_LINK_TTL_HOURS),
-});
+function looksLikeToken(token: string): boolean {
+  return token.length >= 20 && token.length <= 100 && /^[A-Za-z0-9_-]+$/.test(token);
+}
 
-export async function createCandidateLink(
-  database: Db,
-  actor: CurrentUser,
-  input: unknown,
-  now = new Date(),
-): Promise<{ linkId: string; token: string; expiresAt: Date }> {
-  if (!actor.agencyId || !can(actor.role, "candidates.invite")) throw forbidden();
-  const parsed = createLinkInput.safeParse(input);
-  if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? "Invalid input.");
-  const { assessmentId, candidateRef, ttlHours } = parsed.data;
-  const agencyId = actor.agencyId;
+// ---------------------------------------------------------------------------
+// Agency side: issuing and revoking links
+// ---------------------------------------------------------------------------
 
+export interface IssuedLink {
+  linkId: string;
+  token: string;
+  expiresAt: Date;
+  candidateRef: string;
+}
+
+/**
+ * Writes a new link inside the caller's agency transaction. Callers check
+ * permissions and that the assessment is open (see src/lib/assessments.ts).
+ * The token is returned once, to be put in the link. It is not stored.
+ */
+export async function issueLink(
+  tx: Tx,
+  actor: CurrentUser & { agencyId: string },
+  input: { assessmentId: string; candidateRef: string; ttlHours: number; timingSignalsEnabled: boolean },
+  now: Date,
+  action: "candidate_link.created" | "candidate_link.reissued" = "candidate_link.created",
+): Promise<IssuedLink> {
   const token = newToken();
-  const expiresAt = new Date(now.getTime() + ttlHours * 3_600_000);
-  return withAgency(database, agencyId, async (tx) => {
-    const [link] = await tx
-      .insert(assessmentLinks)
-      .values({ agencyId, assessmentId, candidateRef, tokenHash: hashToken(token), expiresAt, createdBy: actor.id })
-      .returning({ id: assessmentLinks.id });
-    if (!link) throw new Error("Insert returned no row");
-    await recordAudit(tx, {
-      actor: { kind: "user", userId: actor.id, role: actor.role },
-      agencyId,
-      action: "candidate_link.created",
-      targetType: "assessment_link",
-      targetId: link.id,
-      metadata: { ttlHours },
-    });
-    // The token is returned once, to be put in the link. It is not stored.
-    return { linkId: link.id, token, expiresAt };
+  const expiresAt = new Date(now.getTime() + input.ttlHours * 3_600_000);
+  const [link] = await tx
+    .insert(assessmentLinks)
+    .values({
+      agencyId: actor.agencyId,
+      assessmentId: input.assessmentId,
+      candidateRef: input.candidateRef,
+      tokenHash: hashToken(token),
+      expiresAt,
+      createdBy: actor.id,
+      timingSignalsEnabled: input.timingSignalsEnabled,
+    })
+    .returning({ id: assessmentLinks.id });
+  if (!link) throw new Error("Insert returned no row");
+  await recordAudit(tx, {
+    actor: { kind: "user", userId: actor.id, role: actor.role },
+    agencyId: actor.agencyId,
+    action,
+    targetType: "assessment_link",
+    targetId: link.id,
+    metadata: { ttlHours: input.ttlHours, timingSignalsEnabled: input.timingSignalsEnabled },
   });
+  return { linkId: link.id, token, expiresAt, candidateRef: input.candidateRef };
 }
 
 export async function revokeCandidateLink(database: Db, actor: CurrentUser, linkId: string): Promise<void> {
@@ -97,87 +120,211 @@ export async function revokeCandidateLink(database: Db, actor: CurrentUser, link
   });
 }
 
-export type OpenLinkResult =
-  | { status: "started"; sessionId: string; resumeSecret: string }
-  | { status: "resumed"; sessionId: string }
-  | { status: "invalid" | "revoked" | "expired" | "already_started" | "completed" };
+// ---------------------------------------------------------------------------
+// Candidate side
+// ---------------------------------------------------------------------------
+
+/** Finds the link by token, before any agency is known (see ADR 002). */
+async function findLink(database: Db, token: string): Promise<{ linkId: string; agencyId: string } | null> {
+  if (!looksLikeToken(token)) return null;
+  const found = await database.execute<{ link_id: string; agency_id: string }>(
+    sql`select link_id, agency_id from find_assessment_link(${hashToken(token)})`,
+  );
+  const row = found.rows[0];
+  return row ? { linkId: row.link_id, agencyId: row.agency_id } : null;
+}
+
+/** Loads the link with everything the candidate pages need, inside the agency transaction. */
+async function loadLink(tx: Tx, linkId: string, forUpdate: boolean) {
+  const query = tx
+    .select({
+      link: assessmentLinks,
+      assessmentClosedAt: assessments.closedAt,
+      roleTitle: jobRoles.title,
+      task: {
+        instructions: taskTemplateVersions.instructions,
+        timeLimitMinutes: taskTemplateVersions.timeLimitMinutes,
+        assistantEnabled: taskTemplateVersions.assistantEnabled,
+      },
+      agency: {
+        name: agencies.name,
+        privacyContactEmail: agencies.privacyContactEmail,
+        workRetentionDays: agencies.workRetentionDays,
+      },
+    })
+    .from(assessmentLinks)
+    .innerJoin(assessments, eq(assessments.id, assessmentLinks.assessmentId))
+    .innerJoin(jobRoles, eq(jobRoles.id, assessments.jobRoleId))
+    .innerJoin(taskTemplateVersions, eq(taskTemplateVersions.id, assessments.templateVersionId))
+    .innerJoin(agencies, eq(agencies.id, assessmentLinks.agencyId))
+    .where(eq(assessmentLinks.id, linkId));
+  // FOR UPDATE OF the link row only: if two requests start the same link at
+  // once, the second waits and then sees it as already started.
+  const [row] = forUpdate ? await query.for("update", { of: assessmentLinks }) : await query;
+  return row ?? null;
+}
+
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadLink>>>;
+
+function resumeMatches(link: Loaded["link"], resumeSecret: string | null): boolean {
+  return !!resumeSecret && !!link.resumeHash && timingSafeEqual(hashToken(resumeSecret), link.resumeHash);
+}
+
+export interface CandidateTask {
+  sessionId: string;
+  roleTitle: string;
+  instructions: string;
+  timeLimitMinutes: number;
+  assistantEnabled: boolean;
+  startedAt: Date;
+  timingSignalsEnabled: boolean;
+}
+
+export type LinkView =
+  | { state: "invalid" | "revoked" | "expired" | "closed" | "unavailable" | "already_started" | "completed" }
+  | { state: "ready"; notice: NoticeFacts; timingSignalsPreset: boolean }
+  | { state: "in_progress"; task: CandidateTask };
 
 /**
- * What happens when a candidate opens their link.
+ * What the candidate sees when opening the link.
  *
- * resumeSecret is the value returned by a previous "started" result, if
- * the browser has one. Every outcome other than "invalid" is written to
- * the agency's audit log when it changes something.
+ * - Not started: the notice ("ready"), or why it cannot start.
+ * - Started, in the browser that started it (resume secret matches): the
+ *   task ("in_progress"). This counts as resuming and is audited.
+ * - Started, anywhere else: "already_started".
  */
-export async function openCandidateLink(
+export async function viewCandidateLink(
   database: Db,
   token: string,
   resumeSecret: string | null,
   now = new Date(),
-): Promise<OpenLinkResult> {
-  if (token.length < 20 || token.length > 100) return { status: "invalid" };
+): Promise<LinkView> {
+  const found = await findLink(database, token);
+  if (!found) return { state: "invalid" };
 
-  // The one lookup that runs before the agency is known.
-  const found = await database.execute<{ link_id: string; agency_id: string }>(
-    sql`select link_id, agency_id from find_assessment_link(${hashToken(token)})`,
-  );
-  const match = found.rows[0];
-  if (!match) return { status: "invalid" };
-
-  return withAgency(database, match.agency_id, async (tx) => {
-    // FOR UPDATE: if two requests open the same link at once, the second
-    // waits and then sees the link as already started.
-    const [link] = await tx
-      .select()
-      .from(assessmentLinks)
-      .where(eq(assessmentLinks.id, match.link_id))
-      .for("update");
-    if (!link) return { status: "invalid" } as const;
-    if (link.revokedAt) return { status: "revoked" } as const;
+  return withAgency(database, found.agencyId, async (tx): Promise<LinkView> => {
+    const row = await loadLink(tx, found.linkId, false);
+    if (!row) return { state: "invalid" };
+    const { link } = row;
+    if (link.revokedAt) return { state: "revoked" };
 
     if (!link.startedAt) {
-      if (now > link.expiresAt) return { status: "expired" } as const;
-      const [session] = await tx
-        .insert(assessmentSessions)
-        .values({
-          agencyId: link.agencyId,
-          candidateRef: link.candidateRef,
-          assessmentId: link.assessmentId,
-          startedAt: now,
-        })
-        .returning({ sessionId: assessmentSessions.sessionId });
-      if (!session) throw new Error("Insert returned no row");
-      const secret = newToken();
-      await tx
-        .update(assessmentLinks)
-        .set({ startedAt: now, sessionId: session.sessionId, resumeHash: hashToken(secret) })
-        .where(eq(assessmentLinks.id, link.id));
-      await recordAudit(tx, {
-        actor: { kind: "candidate" },
-        agencyId: link.agencyId,
-        action: "candidate_link.started",
-        targetType: "assessment_session",
-        targetId: session.sessionId,
-      });
-      return { status: "started", sessionId: session.sessionId, resumeSecret: secret } as const;
+      if (row.assessmentClosedAt) return { state: "closed" };
+      if (now > link.expiresAt) return { state: "expired" };
+      if (!row.agency.privacyContactEmail) return { state: "unavailable" };
+      return {
+        state: "ready",
+        timingSignalsPreset: link.timingSignalsEnabled,
+        notice: {
+          agencyName: row.agency.name,
+          privacyContactEmail: row.agency.privacyContactEmail,
+          workRetentionDays: row.agency.workRetentionDays,
+          roleTitle: row.roleTitle,
+          timeLimitMinutes: row.task.timeLimitMinutes,
+          assistantEnabled: row.task.assistantEnabled,
+        },
+      };
     }
 
-    // Already started: only the browser holding the resume secret may continue.
     const [session] = await tx
-      .select({ endedAt: assessmentSessions.endedAt })
+      .select()
       .from(assessmentSessions)
       .where(eq(assessmentSessions.sessionId, link.sessionId!));
-    if (session?.endedAt) return { status: "completed" } as const;
-    if (!resumeSecret || !link.resumeHash || !timingSafeEqual(hashToken(resumeSecret), link.resumeHash)) {
-      return { status: "already_started" } as const;
-    }
+    if (!session) return { state: "invalid" };
+    if (session.endedAt) return { state: "completed" };
+    if (!resumeMatches(link, resumeSecret)) return { state: "already_started" };
+
     await recordAudit(tx, {
       actor: { kind: "candidate" },
       agencyId: link.agencyId,
       action: "candidate_link.resumed",
       targetType: "assessment_session",
-      targetId: link.sessionId!,
+      targetId: session.sessionId,
     });
-    return { status: "resumed", sessionId: link.sessionId! } as const;
+    return {
+      state: "in_progress",
+      task: {
+        sessionId: session.sessionId,
+        roleTitle: row.roleTitle,
+        instructions: row.task.instructions,
+        timeLimitMinutes: row.task.timeLimitMinutes,
+        assistantEnabled: row.task.assistantEnabled,
+        startedAt: session.startedAt!,
+        timingSignalsEnabled: session.timingSignalsEnabled,
+      },
+    };
+  });
+}
+
+export const startInput = z.object({
+  acknowledged: z.literal(true, { error: "Please confirm you have read the notice." }),
+  noticeVersion: z.string().max(40),
+  timingSignalsEnabled: z.boolean(),
+});
+
+export type StartResult =
+  | { status: "started"; sessionId: string; resumeSecret: string }
+  | {
+      status: "invalid" | "revoked" | "expired" | "closed" | "unavailable" | "already_started" | "notice_changed";
+    };
+
+/**
+ * Starts the session after the candidate has read the notice. Records the
+ * notice version and when it was acknowledged. Timing signals are off if
+ * either the recruiter or the candidate switched them off.
+ */
+export async function startCandidateSession(
+  database: Db,
+  token: string,
+  input: unknown,
+  now = new Date(),
+): Promise<StartResult> {
+  const parsed = startInput.safeParse(input);
+  if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? "Invalid input.");
+  // The notice changed between showing it and the candidate pressing start.
+  if (parsed.data.noticeVersion !== NOTICE_VERSION) return { status: "notice_changed" };
+
+  const found = await findLink(database, token);
+  if (!found) return { status: "invalid" };
+
+  return withAgency(database, found.agencyId, async (tx): Promise<StartResult> => {
+    const row = await loadLink(tx, found.linkId, true);
+    if (!row) return { status: "invalid" };
+    const { link } = row;
+    if (link.revokedAt) return { status: "revoked" };
+    if (link.startedAt) return { status: "already_started" };
+    if (row.assessmentClosedAt) return { status: "closed" };
+    if (now > link.expiresAt) return { status: "expired" };
+    if (!row.agency.privacyContactEmail) return { status: "unavailable" };
+
+    const timingSignalsEnabled = link.timingSignalsEnabled && parsed.data.timingSignalsEnabled;
+    const [session] = await tx
+      .insert(assessmentSessions)
+      .values({
+        agencyId: link.agencyId,
+        candidateRef: link.candidateRef,
+        assessmentId: link.assessmentId,
+        startedAt: now,
+        noticeVersion: NOTICE_VERSION,
+        noticeAcknowledgedAt: now,
+        timingSignalsEnabled,
+      })
+      .returning({ sessionId: assessmentSessions.sessionId });
+    if (!session) throw new Error("Insert returned no row");
+
+    const resumeSecret = newToken();
+    await tx
+      .update(assessmentLinks)
+      .set({ startedAt: now, sessionId: session.sessionId, resumeHash: hashToken(resumeSecret) })
+      .where(eq(assessmentLinks.id, link.id));
+    await recordAudit(tx, {
+      actor: { kind: "candidate" },
+      agencyId: link.agencyId,
+      action: "candidate_link.started",
+      targetType: "assessment_session",
+      targetId: session.sessionId,
+      metadata: { noticeVersion: NOTICE_VERSION, timingSignalsEnabled },
+    });
+    return { status: "started", sessionId: session.sessionId, resumeSecret };
   });
 }

@@ -4,7 +4,12 @@ Telemetry and AI-fraud assessment for boutique UK tech recruitment agencies. Can
 
 ## Status
 
-Phase 1 (foundation) is built: database schema and migrations, staff sign-in by magic link, roles, agency isolation and the audit log. See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
+Phases 1 and 2 are built:
+
+- **Phase 1, foundation:** schema and migrations, staff sign-in by magic link, roles, agency isolation and the audit log.
+- **Phase 2, agency flow:** job roles, versioned task templates with rubrics, assessments, candidate invites by single-use link, the candidate notice and agency settings.
+
+See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 
 **Prototype. Synthetic data only** until a DPIA is complete.
 
@@ -29,6 +34,8 @@ pnpm dev
 ```
 
 Open http://localhost:3000 and sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
+
+To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice.
 
 Synthetic accounts: `admin@agency-a.example`, `recruiter@agency-a.example`, the same for `agency-b`, and `staff@stickhire.example` (StickHire staff, no agency access).
 
@@ -56,9 +63,12 @@ CI (GitHub Actions) runs all of these on every push and pull request.
 | `src/lib/permissions.ts` | What each role may do, in one table |
 | `src/lib/audit.ts` | Writes to the audit log |
 | `src/lib/team.ts` | Adding users, changing roles, deactivating |
-| `src/lib/candidate-links.ts` | Candidate access by single-use link |
+| `src/lib/candidate-links.ts` | Candidate access by single-use link: view the notice, start, resume |
+| `src/lib/candidate-notice.ts` | The candidate notice text (draft) and its version |
+| `src/lib/job-roles.ts`, `assessments.ts`, `task-templates.ts`, `agency-settings.ts` | The agency flow |
 | `src/auth.ts` | Staff sign-in (Auth.js, email magic links) |
-| `src/app/` | Pages |
+| `src/app/(staff)/` | Staff pages |
+| `src/app/a/[token]/` | Candidate pages (no sign-in; the link is the key) |
 
 Roles: **agency admin** (team and audit log, plus everything a recruiter does), **recruiter** (candidates and integrity flag review), **StickHire staff** (no default access to agency data). Candidates have no account; they use a single-use link.
 
@@ -69,6 +79,7 @@ Roles: **agency admin** (team and audit log, plus everything a recruiter does), 
   - [001](docs/adr/001-single-typescript-stack.md): one TypeScript codebase on plain PostgreSQL
   - [002](docs/adr/002-agency-isolation-with-row-level-security.md): agency isolation with row-level security
   - [003](docs/adr/003-candidate-access-by-single-use-link.md): candidate access by single-use link
+  - [004](docs/adr/004-versioned-task-templates-and-assessments.md): versioned task templates and assessments
 - [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
 
 ## Stack

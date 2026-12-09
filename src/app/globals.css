@@ -23,3 +23,17 @@ th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--borde
 .inline { display: inline-flex; gap: 0.5rem; align-items: center; }
 .inline select { min-width: auto; }
 .synthetic { background: #fef3c7; padding: 0.25rem 1.5rem; font-size: 0.9rem; }
+textarea { font: inherit; padding: 0.4rem 0.5rem; border: 1px solid var(--muted); border-radius: 4px; width: 100%; min-height: 10rem; }
+input.wide { width: 100%; }
+input[type="checkbox"] { min-width: auto; width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; vertical-align: middle; }
+label.check { font-weight: 400; display: flex; align-items: flex-start; gap: 0.25rem; }
+.issued { border: 2px solid var(--accent); padding: 0.75rem 1rem; margin-top: 1rem; border-radius: 4px; }
+.notice section { margin-bottom: 1rem; }
+.notice h2 { font-size: 1.1rem; margin-bottom: 0.25rem; }
+.draft { border-left: 4px solid #b45309; background: #fffbeb; padding: 0.5rem 1rem; }
+.instructions { white-space: pre-wrap; border: 1px solid var(--border); padding: 1rem; border-radius: 4px; }
+fieldset { border: 1px solid var(--border); border-radius: 4px; margin-top: 1rem; }
+.rubric-row { display: grid; grid-template-columns: 2fr 3fr 6rem; gap: 0.5rem; margin-top: 0.5rem; }
+.rubric-row input { min-width: 0; width: 100%; }
+.status { font-weight: 600; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

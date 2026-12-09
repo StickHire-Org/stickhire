@@ -1,20 +1,12 @@
-import { expect, type Page, test } from "@playwright/test";
-import { countEmails, waitForSignInLink } from "./mailpit";
+import { expect, test } from "@playwright/test";
+import { countEmails } from "./mailpit";
+import { signIn } from "./sign-in";
 
 // Synthetic accounts created by pnpm db:seed.
 const ADMIN_A = "admin@agency-a.example";
 const RECRUITER_A = "recruiter@agency-a.example";
 const ADMIN_B = "admin@agency-b.example";
 const STAFF = "staff@stickhire.example";
-
-async function signIn(page: Page, email: string) {
-  const since = new Date(Date.now() - 1000);
-  await page.goto("/signin");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Send sign-in link" }).click();
-  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await page.goto(await waitForSignInLink(email, since));
-}
 
 test("pages need sign-in", async ({ page }) => {
   await page.goto("/team");
@@ -34,6 +26,8 @@ test("an agency admin signs in by magic link, manages the team and reads the aud
   await page.getByLabel("Email address").fill(newEmail);
   await page.getByRole("button", { name: "Add" }).click();
   await expect(members).toContainText(newEmail);
+  // The form clears after a successful add.
+  await expect(page.getByLabel("Email address")).toHaveValue("");
 
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByRole("table")).toContainText("team.user_invited");

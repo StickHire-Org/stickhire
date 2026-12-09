@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { buildNotice } from "@/lib/candidate-notice";
+import { linkStatus } from "@/lib/job-roles";
+
+const facts = {
+  agencyName: "Synthetic Agency",
+  privacyContactEmail: "privacy@agency.example",
+  workRetentionDays: 60,
+  roleTitle: "Backend Engineer",
+  timeLimitMinutes: 30,
+  assistantEnabled: true,
+};
+const text = (f = facts) =>
+  buildNotice(f)
+    .flatMap((s) => [s.heading, ...s.paragraphs])
+    .join("\n");
+
+describe("candidate notice", () => {
+  it("covers every point the compliance framework lists", () => {
+    const headings = buildNotice(facts).map((s) => s.heading);
+    expect(headings).toEqual([
+      "Who is responsible for your data",
+      "What happens in the assessment",
+      "What we record and why",
+      "How your results are used",
+      "How long we keep it",
+      "Your choices and rights",
+    ]);
+  });
+
+  it("names the agency as controller, StickHire as processor, and the agency's contact", () => {
+    const t = text();
+    expect(t).toMatch(/Synthetic Agency .*controller/);
+    expect(t).toMatch(/StickHire .*processor/);
+    expect(t).toContain("privacy@agency.example");
+  });
+
+  it("states the retention periods, including the agency's own setting", () => {
+    expect(text()).toContain("deleted 90 days after the assessment ends");
+    expect(text()).toContain("deleted 60 days after the assessment ends");
+  });
+
+  it("says flags never reject automatically, and offers adjustments, human review and the ICO", () => {
+    const t = text();
+    expect(t).toMatch(/never lower your score or reject you automatically/);
+    expect(t).toMatch(/switch timing signals off/);
+    expect(t).toMatch(/person to review/);
+    expect(t).toMatch(/Information Commissioner/);
+  });
+
+  it("does not mention an assistant conversation when the assistant is off", () => {
+    const t = text({ ...facts, assistantEnabled: false });
+    expect(t).toContain("No AI assistant is available");
+    expect(t).not.toContain("assistant conversation");
+  });
+});
+
+describe("link status", () => {
+  const now = new Date("2026-06-01T12:00:00Z");
+  const future = new Date("2026-06-02T12:00:00Z");
+  const past = new Date("2026-05-31T12:00:00Z");
+
+  it("puts revoked first, then completed, in progress, expired, not started", () => {
+    expect(linkStatus({ revokedAt: past, startedAt: past, expiresAt: future }, past, now)).toBe("revoked");
+    expect(linkStatus({ revokedAt: null, startedAt: past, expiresAt: past }, past, now)).toBe("completed");
+    expect(linkStatus({ revokedAt: null, startedAt: past, expiresAt: past }, null, now)).toBe("in_progress");
+    expect(linkStatus({ revokedAt: null, startedAt: null, expiresAt: past }, null, now)).toBe("expired");
+    expect(linkStatus({ revokedAt: null, startedAt: null, expiresAt: future }, null, now)).toBe("not_started");
+  });
+});

@@ -13,6 +13,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   customType,
   foreignKey,
@@ -61,12 +62,26 @@ export const OUTCOME_REASONS = ["skills", "fit", "left_for_other_offer", "client
 // Agencies and staff
 // ---------------------------------------------------------------------------
 
+/** How long work product is kept unless the agency chooses otherwise (days). */
+export const DEFAULT_WORK_RETENTION_DAYS = 90;
+
 /** A recruitment agency: the data controller for its assessments. */
-export const agencies = pgTable("agencies", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: varchar("name", { length: 200 }).notNull(),
-  createdAt: createdAt(),
-});
+export const agencies = pgTable(
+  "agencies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 200 }).notNull(),
+    // Where candidates send requests about their data (access, review,
+    // adjustments). Shown in the candidate notice. The agency's own
+    // address, not a person's. Invites are blocked until it is set.
+    privacyContactEmail: varchar("privacy_contact_email", { length: 320 }),
+    // Retention for work product and assistant conversation, an agency
+    // setting per the compliance framework. Enforced from Phase 3.
+    workRetentionDays: integer("work_retention_days").notNull().default(DEFAULT_WORK_RETENTION_DAYS),
+    createdAt: createdAt(),
+  },
+  () => [check("agencies_work_retention_range", sql`work_retention_days BETWEEN 1 AND 365`)],
+);
 
 /**
  * Agency staff and StickHire staff. Each agency user belongs to exactly one
@@ -145,13 +160,131 @@ export const verificationTokens = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Agency flow: job roles, task templates, assessments
+// ---------------------------------------------------------------------------
+
+/** A position the agency is hiring for. Called "job role" to keep it apart from user roles. */
+export const jobRoles = pgTable(
+  "job_roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("job_roles_id_agency_key").on(t.id, t.agencyId),
+    index("job_roles_agency_idx").on(t.agencyId),
+  ],
+);
+
+/** A named task. Its content lives in versions, which never change once written. */
+export const taskTemplates = pgTable(
+  "task_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id),
+    name: varchar("name", { length: 200 }).notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("task_templates_id_agency_key").on(t.id, t.agencyId),
+    index("task_templates_agency_idx").on(t.agencyId),
+  ],
+);
+
+/** One scoring criterion. Weights across a rubric add up to 100. */
+export interface RubricCriterion {
+  name: string;
+  description: string;
+  weight: number;
+}
+
+/**
+ * One version of a task. Editing a template writes a new version, so every
+ * candidate on an assessment is scored against exactly the same task.
+ * Language, starter code and tests are added with the sandbox in Phase 3.
+ */
+export const taskTemplateVersions = pgTable(
+  "task_template_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    templateId: uuid("template_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    version: integer("version").notNull(),
+    instructions: text("instructions").notNull(),
+    timeLimitMinutes: integer("time_limit_minutes").notNull().default(30),
+    assistantEnabled: boolean("assistant_enabled").notNull().default(true),
+    rubric: jsonb("rubric").$type<RubricCriterion[]>().notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "task_template_versions_template_fk",
+      columns: [t.templateId, t.agencyId],
+      foreignColumns: [taskTemplates.id, taskTemplates.agencyId],
+    }),
+    unique("task_template_versions_template_version_key").on(t.templateId, t.version),
+    unique("task_template_versions_id_agency_key").on(t.id, t.agencyId),
+    check("task_template_versions_version_positive", sql`version >= 1`),
+    check("task_template_versions_time_limit_range", sql`time_limit_minutes BETWEEN 5 AND 240`),
+    check("task_template_versions_rubric_is_array", sql`jsonb_typeof(rubric) = 'array'`),
+  ],
+);
+
+/**
+ * A job role paired with one task template version: the "role simulation
+ * version" that assessment_sessions.assessment_id refers to.
+ */
+export const assessments = pgTable(
+  "assessments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    jobRoleId: uuid("job_role_id").notNull(),
+    templateVersionId: uuid("template_version_id").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "assessments_job_role_fk",
+      columns: [t.jobRoleId, t.agencyId],
+      foreignColumns: [jobRoles.id, jobRoles.agencyId],
+    }),
+    foreignKey({
+      name: "assessments_template_version_fk",
+      columns: [t.templateVersionId, t.agencyId],
+      foreignColumns: [taskTemplateVersions.id, taskTemplateVersions.agencyId],
+    }),
+    unique("assessments_id_agency_key").on(t.id, t.agencyId),
+    index("assessments_job_role_idx").on(t.jobRoleId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Assessments (from the data schema document)
 // ---------------------------------------------------------------------------
 
-/**
- * One candidate's assessment session. assessment_id is the role simulation
- * version; its table arrives in Phase 2, which adds the foreign key.
- */
+/** One candidate's assessment session. */
 export const assessmentSessions = pgTable(
   "assessment_sessions",
   {
@@ -165,8 +298,20 @@ export const assessmentSessions = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // Coarse browser and screen category only. No device fingerprint.
     clientSummary: text("client_summary"),
+    // Which candidate notice was shown, and when the candidate confirmed
+    // reading it. A session cannot exist without both.
+    noticeVersion: varchar("notice_version", { length: 40 }).notNull(),
+    noticeAcknowledgedAt: timestamp("notice_acknowledged_at", { withTimezone: true }).notNull(),
+    // False when timing signals are switched off as a reasonable
+    // adjustment; the recruiter then assesses the work alone.
+    timingSignalsEnabled: boolean("timing_signals_enabled").notNull().default(true),
   },
   (t) => [
+    foreignKey({
+      name: "assessment_sessions_assessment_fk",
+      columns: [t.assessmentId, t.agencyId],
+      foreignColumns: [assessments.id, assessments.agencyId],
+    }),
     unique("assessment_sessions_session_agency_key").on(t.sessionId, t.agencyId),
     index("assessment_sessions_agency_idx").on(t.agencyId),
   ],
@@ -196,8 +341,16 @@ export const assessmentLinks = pgTable(
     sessionId: uuid("session_id").unique(),
     resumeHash: bytea("resume_hash"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Set false by the recruiter to switch timing signals off in advance,
+    // as a reasonable adjustment. The candidate can also switch them off.
+    timingSignalsEnabled: boolean("timing_signals_enabled").notNull().default(true),
   },
   (t) => [
+    foreignKey({
+      name: "assessment_links_assessment_fk",
+      columns: [t.assessmentId, t.agencyId],
+      foreignColumns: [assessments.id, assessments.agencyId],
+    }),
     foreignKey({
       name: "assessment_links_session_fk",
       columns: [t.sessionId, t.agencyId],
@@ -209,6 +362,7 @@ export const assessmentLinks = pgTable(
       sql`(started_at IS NULL AND session_id IS NULL AND resume_hash IS NULL) OR (started_at IS NOT NULL AND session_id IS NOT NULL AND resume_hash IS NOT NULL)`,
     ),
     index("assessment_links_agency_idx").on(t.agencyId),
+    index("assessment_links_assessment_idx").on(t.assessmentId),
   ],
 );
 

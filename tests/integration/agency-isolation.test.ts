@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withAgency } from "@/db/agency-scope";
 import { assessmentSessions, placementOutcomes, telemetryEvents } from "@/db/schema";
-import { appDb, asAgency, makeAgency, ownerDb, expectDbError } from "../helpers/db";
+import { appDb, asAgency, expectDbError, makeAgency, makeAssessment, makeSession, ownerDb } from "../helpers/db";
 
 /**
  * Row-level security: the database itself keeps agencies apart, even when
@@ -22,14 +22,13 @@ describe("agency isolation (row-level security)", () => {
       [a.agency.id, (id: string) => (sessionA = id)],
       [b.agency.id, (id: string) => (sessionB = id)],
     ] as const) {
-      const [s] = await ownerDb
-        .insert(assessmentSessions)
-        .values({ agencyId: agency, candidateRef: crypto.randomUUID(), assessmentId: crypto.randomUUID() })
-        .returning();
-      set(s!.sessionId);
+      const owner = agency === a.agency.id ? a.admin.id : b.admin.id;
+      const { assessmentId } = await makeAssessment(agency, owner);
+      const sessionId = await makeSession(agency, assessmentId);
+      set(sessionId);
       await ownerDb.insert(telemetryEvents).values({
         eventTime: new Date(),
-        sessionId: s!.sessionId,
+        sessionId,
         agencyId: agency,
         eventType: "KEY",
         keyCategory: "letter",
@@ -38,7 +37,7 @@ describe("agency isolation (row-level security)", () => {
         area: "editor",
       });
       await ownerDb.insert(placementOutcomes).values({
-        sessionId: s!.sessionId,
+        sessionId,
         agencyId: agency,
         checkpoint: "WINDOW_END",
         result: "STAYED",
@@ -46,7 +45,15 @@ describe("agency isolation (row-level security)", () => {
     }
   });
 
-  for (const table of ["assessment_sessions", "telemetry_events", "placement_outcomes"]) {
+  for (const table of [
+    "assessment_sessions",
+    "telemetry_events",
+    "placement_outcomes",
+    "job_roles",
+    "task_templates",
+    "task_template_versions",
+    "assessments",
+  ]) {
     it(`${table}: an agency sees only its own rows, even with no WHERE clause`, async () => {
       const rows = await asAgency<{ agency_id: string }>(a.agency.id, sql.raw(`select agency_id from ${table}`));
       expect(rows.length).toBeGreaterThan(0);
@@ -76,6 +83,8 @@ describe("agency isolation (row-level security)", () => {
           agencyId: b.agency.id,
           candidateRef: crypto.randomUUID(),
           assessmentId: crypto.randomUUID(),
+          noticeVersion: "test",
+          noticeAcknowledgedAt: new Date(),
         }),
       ),
       /row-level security/,

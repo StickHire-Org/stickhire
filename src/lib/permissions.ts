@@ -19,6 +19,9 @@ export const PERMISSIONS = {
   "team.view": ["agency_admin"],
   "team.manage": ["agency_admin"],
   "audit.view": ["agency_admin"],
+  "settings.manage": ["agency_admin"],
+  "roles.manage": ["agency_admin", "recruiter"],
+  "templates.manage": ["agency_admin", "recruiter"],
   "candidates.invite": ["agency_admin", "recruiter"],
   "flags.review": ["agency_admin", "recruiter"],
 } as const satisfies Record<string, readonly UserRole[]>;

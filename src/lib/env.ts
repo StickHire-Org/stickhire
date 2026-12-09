@@ -7,6 +7,8 @@ import { z } from "zod";
 const schema = z.object({
   DATABASE_URL: z.url(),
   AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
+  // The app's public address. Used for sign-in links and candidate links.
+  AUTH_URL: z.url(),
   EMAIL_SERVER: z.url(),
   EMAIL_FROM: z.string().min(3),
 });
