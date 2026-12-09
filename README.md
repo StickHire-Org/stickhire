@@ -4,12 +4,17 @@ Telemetry and AI-fraud assessment for boutique UK tech recruitment agencies. Can
 
 ## Status
 
-Repository setup only. No application code yet.
+Repository setup only. No application code yet. Phase 1 (foundation) is next.
 
-Phase 1 (foundation) starts once:
+## Documents
 
-- the source documents are in `docs/` (product architecture and data schema, compliance and data protection framework, technical innovation design), and
-- the technology stack has been approved.
+- `docs/`: source documents (product architecture and data schema, compliance and data protection framework, technical innovation design).
+- `docs/adr/`: architecture decision records. Start with [ADR 001](docs/adr/001-single-typescript-stack.md), which sets the stack.
+- [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
+
+## Stack
+
+Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss, Vitest and Playwright, GitHub Actions, Docker. Hosting on AWS London (eu-west-2). See ADR 001 for the reasons.
 
 ## Ground rules
 
