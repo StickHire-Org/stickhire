@@ -47,17 +47,41 @@ test("a skip link leads to the main content", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the links collapse into a menu button, and nothing scrolls sideways", async ({ page }) => {
+  test("the links collapse into a menu button, the header stays on one row, and nothing scrolls sideways", async ({ page }) => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav.getByRole("link", { name: "How it works" })).toBeHidden();
     const menu = nav.getByRole("button", { name: "Menu" });
+    const logoBox = (await page.getByRole("link", { name: "StickHire home" }).boundingBox())!;
+    const menuBox = (await menu.boundingBox())!;
+    expect(menuBox.y).toBeLessThan(logoBox.y + logoBox.height);
     await menu.click();
     await expect(nav.getByRole("button", { name: "Close" })).toHaveAttribute("aria-expanded", "true");
     await expect(nav.getByRole("link", { name: "How it works" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(nav.getByRole("link", { name: "How it works" })).toBeHidden();
 
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    for (const path of ["/", "/how-it-works", "/contact"]) {
+      await page.goto(path);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    }
   });
+});
+
+test("How it works and Contact have their own titles, one h1 each, and the spec's copy", async ({ page }) => {
+  await page.goto("/how-it-works");
+  await expect(page).toHaveTitle("StickHire: How it works");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("One loop that gets smarter.");
+  for (const step of ["Send a private link", "Review how the work unfolded", "Record the outcome", "Learn what to trust"]) {
+    await expect(page.getByRole("heading", { level: 2, name: step })).toBeVisible();
+  }
+  await page.getByRole("main").getByRole("link", { name: "Talk to us" }).click();
+
+  await expect(page).toHaveURL(/\/contact$/);
+  await expect(page).toHaveTitle("StickHire: Contact");
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Let's talk about how you assess.");
+  await expect(page.getByRole("link", { name: "Email hello@stickhire.com" })).toHaveAttribute("href", "mailto:hello@stickhire.com");
+  // Email only: no contact form.
+  await expect(page.locator("form, input, textarea")).toHaveCount(0);
 });

@@ -12,7 +12,7 @@ import code from "@/marketing/photos/code.jpg";
 import desk from "@/marketing/photos/desk.jpg";
 import handshake from "@/marketing/photos/handshake.jpg";
 import team from "@/marketing/photos/team.jpg";
-import styles from "./home.module.css";
+import styles from "@/marketing/pages.module.css";
 
 // All copy is from docs/design/stickhire-design/site-spec.md, word for word.
 // The claims policy there applies: no statistics, customers, testimonials,

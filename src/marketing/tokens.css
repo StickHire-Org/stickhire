@@ -29,6 +29,9 @@
   --text-on-photo: #DCE6F3;   /* body text on the photo panels */
   --text-on-navy-faint: #A9B9D0; /* footer small print */
   --navy-rgb: 15 42 74;       /* --navy as RGB, for the photo panel gradient */
+  --text-on-yellow: #3A3A1E;  /* body text on yellow blocks */
+  --text-on-sky: #17314F;     /* body text on sky blocks */
+  --text-on-mint: #17402C;    /* body text on mint blocks */
 
   /* Type */
   /* changed: next/font serves the fonts from our own domain under generated

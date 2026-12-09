@@ -50,7 +50,7 @@ export function Header() {
           ))}
         </ul>
         <span className={styles.status}>In development</span>
-        <Button href="/contact" size="small">
+        <Button href="/contact" size="small" className={styles.talk}>
           Talk to us
         </Button>
       </nav>
