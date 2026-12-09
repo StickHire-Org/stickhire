@@ -1,4 +1,5 @@
-import type { RubricCriterion } from "@/db/schema";
+import { LANGUAGES, type Language, type RubricCriterion } from "@/db/schema";
+import { LANGUAGE_CONFIG } from "@/lib/sandbox/languages";
 
 const RUBRIC_ROWS = 6;
 
@@ -6,7 +7,16 @@ const RUBRIC_ROWS = 6;
 export function TemplateFields({
   defaults,
 }: {
-  defaults?: { instructions: string; timeLimitMinutes: number; assistantEnabled: boolean; rubric: RubricCriterion[] };
+  defaults?: {
+    instructions: string;
+    timeLimitMinutes: number;
+    assistantEnabled: boolean;
+    rubric: RubricCriterion[];
+    language: Language;
+    starterCode: string;
+    starterTests: string;
+    hiddenTests: string;
+  };
 }) {
   const rubric = defaults?.rubric ?? [];
   return (
@@ -27,6 +37,25 @@ export function TemplateFields({
         <input type="checkbox" name="assistantEnabled" defaultChecked={defaults?.assistantEnabled ?? true} />
         AI assistant available during the task
       </label>
+      <label htmlFor="language">Language</label>
+      <select id="language" name="language" defaultValue={defaults?.language ?? "python"}>
+        {LANGUAGES.map((l) => (
+          <option key={l} value={l}>
+            {LANGUAGE_CONFIG[l].label}
+          </option>
+        ))}
+      </select>
+      <p id="files-help">
+        Python: the candidate edits <code>solution.py</code> and <code>test_solution.py</code> (unittest); hidden tests run as{" "}
+        <code>test_hidden.py</code>. JavaScript: <code>solution.js</code> and <code>solution.test.js</code> (node:test); hidden
+        tests run as <code>hidden.test.js</code>.
+      </p>
+      <label htmlFor="starterCode">Starter code (the candidate sees and edits this)</label>
+      <textarea id="starterCode" name="starterCode" className="code" maxLength={50000} defaultValue={defaults?.starterCode} aria-describedby="files-help" />
+      <label htmlFor="starterTests">Starter tests (the candidate sees, edits and runs these)</label>
+      <textarea id="starterTests" name="starterTests" className="code" maxLength={50000} defaultValue={defaults?.starterTests} />
+      <label htmlFor="hiddenTests">Hidden tests (run only on submission, never shown to the candidate)</label>
+      <textarea id="hiddenTests" name="hiddenTests" className="code" maxLength={50000} defaultValue={defaults?.hiddenTests} />
       <fieldset>
         <legend>Rubric: criteria and weights (weights add up to 100)</legend>
         <div className="rubric-row" aria-hidden="true">
@@ -74,5 +103,9 @@ export function readTemplateFields(formData: FormData) {
     timeLimitMinutes: formData.get("timeLimitMinutes"),
     assistantEnabled: formData.get("assistantEnabled") === "on",
     rubric,
+    language: formData.get("language"),
+    starterCode: formData.get("starterCode") ?? "",
+    starterTests: formData.get("starterTests") ?? "",
+    hiddenTests: formData.get("hiddenTests") ?? "",
   };
 }

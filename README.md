@@ -4,10 +4,11 @@ Telemetry and AI-fraud assessment for boutique UK tech recruitment agencies. Can
 
 ## Status
 
-Phases 1 and 2 are built:
+Phases 1 to 3 are built:
 
 - **Phase 1, foundation:** schema and migrations, staff sign-in by magic link, roles, agency isolation and the audit log.
 - **Phase 2, agency flow:** job roles, versioned task templates with rubrics, assessments, candidate invites by single-use link, the candidate notice and agency settings.
+- **Phase 3, sandbox and telemetry:** the candidate workspace (code, tests, AI assistant, timer, submit), test runs in a locked-down Docker sandbox, browser telemetry (timing and counts only), deadlines and retention deletion.
 
 See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 
@@ -30,12 +31,13 @@ cp .env.example .env              # then set AUTH_SECRET: openssl rand -base64 3
 docker compose up -d --wait       # Postgres 16 on port 5433, Mailpit on 8025
 pnpm db:migrate
 pnpm db:seed                      # synthetic agencies A and B
-pnpm dev
+pnpm dev                          # the web app
+pnpm worker                       # in a second terminal: runs candidates' tests in Docker, ends timed-out sessions, deletes expired data
 ```
 
 Open http://localhost:3000 and sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
 
-To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice.
+To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice, then start the task: a Python function with a bug. **Run tests** needs `pnpm worker` running. The AI assistant is a labelled placeholder until a provider is chosen.
 
 Synthetic accounts: `admin@agency-a.example`, `recruiter@agency-a.example`, the same for `agency-b`, and `staff@stickhire.example` (StickHire staff, no agency access).
 
@@ -46,8 +48,10 @@ To add a real agency later (after the DPIA): `pnpm create-agency --name "Name" -
 ```sh
 pnpm lint && pnpm typecheck
 pnpm test                         # unit and integration tests (resets the stickhire_test database)
-pnpm build && pnpm test:e2e       # browser tests against the seeded synthetic data
+pnpm build && pnpm test:e2e       # browser tests against the seeded synthetic data; starts the app and the worker
 ```
+
+The integration tests include real sandbox runs, so Docker must be running. The first run pulls `python:3.12-alpine` and `node:22-alpine`.
 
 On macOS 12, Playwright's own Chromium is not available. Use the installed Google Chrome: `PW_CHANNEL=chrome pnpm test:e2e`.
 
@@ -58,7 +62,7 @@ CI (GitHub Actions) runs all of these on every push and pull request.
 | Path | What it is |
 |---|---|
 | `src/db/schema.ts` | Tables, from *Product Architecture and Data Schema* |
-| `drizzle/` | SQL migrations. `0001_security.sql` is hand-written: row-level security, the append-only audit log |
+| `drizzle/` | SQL migrations. The `_security.sql` files are hand-written: row-level security, grants, the append-only tables and the database functions |
 | `src/db/agency-scope.ts` | `withAgency()`: every read or write of agency data goes through it |
 | `src/lib/permissions.ts` | What each role may do, in one table |
 | `src/lib/audit.ts` | Writes to the audit log |
@@ -66,6 +70,10 @@ CI (GitHub Actions) runs all of these on every push and pull request.
 | `src/lib/candidate-links.ts` | Candidate access by single-use link: view the notice, start, resume |
 | `src/lib/candidate-notice.ts` | The candidate notice text (draft) and its version |
 | `src/lib/job-roles.ts`, `assessments.ts`, `task-templates.ts`, `agency-settings.ts` | The agency flow |
+| `src/lib/candidate-session.ts` | The candidate workspace: autosave, telemetry, test runs, assistant, submit, deadlines |
+| `src/lib/sandbox/` | The Docker sandbox and per-language settings (ADR 005) |
+| `src/jobs/` | The worker: sandbox runs, ending timed-out sessions, retention deletion |
+| `src/app/a/[token]/use-telemetry.ts` | What the browser captures, and what it never captures |
 | `src/auth.ts` | Staff sign-in (Auth.js, email magic links) |
 | `src/app/(staff)/` | Staff pages |
 | `src/app/a/[token]/` | Candidate pages (no sign-in; the link is the key) |
@@ -80,8 +88,9 @@ Roles: **agency admin** (team and audit log, plus everything a recruiter does), 
   - [002](docs/adr/002-agency-isolation-with-row-level-security.md): agency isolation with row-level security
   - [003](docs/adr/003-candidate-access-by-single-use-link.md): candidate access by single-use link
   - [004](docs/adr/004-versioned-task-templates-and-assessments.md): versioned task templates and assessments
+  - [005](docs/adr/005-code-sandbox.md): running candidate code in a server-side container sandbox
 - [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
 
 ## Stack
 
-Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss (from Phase 3), Vitest and Playwright, GitHub Actions, Docker. Hosting on AWS London (eu-west-2). See ADR 001 for the reasons.
+Next.js and TypeScript, PostgreSQL 16 with Drizzle, Auth.js, pg-boss for scheduled jobs, Vitest and Playwright, GitHub Actions, Docker. Hosting on AWS London (eu-west-2). See ADR 001 for the reasons.

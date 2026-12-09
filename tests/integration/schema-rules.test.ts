@@ -46,6 +46,12 @@ describe("schema rules", () => {
       "flight_ms",
       "payload_size",
       "area",
+      "focus_state",
+      "run_status",
+      "duration_ms",
+      "pass_count",
+      "fail_count",
+      "assistant_action",
     ]);
   });
 

@@ -1,7 +1,14 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withAgency } from "@/db/agency-scope";
-import { assessmentSessions, placementOutcomes, telemetryEvents } from "@/db/schema";
+import {
+  assessmentSessions,
+  assistantMessages,
+  codeRuns,
+  placementOutcomes,
+  telemetryEvents,
+  workFiles,
+} from "@/db/schema";
 import { appDb, asAgency, expectDbError, makeAgency, makeAssessment, makeSession, ownerDb } from "../helpers/db";
 
 /**
@@ -36,6 +43,9 @@ describe("agency isolation (row-level security)", () => {
         flightMs: 120,
         area: "editor",
       });
+      await ownerDb.insert(workFiles).values({ sessionId, agencyId: agency, file: "solution", content: "x" });
+      await ownerDb.insert(assistantMessages).values({ sessionId, agencyId: agency, sender: "candidate", content: "hi" });
+      await ownerDb.insert(codeRuns).values({ sessionId, agencyId: agency, kind: "candidate", solution: "", tests: "" });
       await ownerDb.insert(placementOutcomes).values({
         sessionId,
         agencyId: agency,
@@ -53,6 +63,9 @@ describe("agency isolation (row-level security)", () => {
     "task_templates",
     "task_template_versions",
     "assessments",
+    "work_files",
+    "assistant_messages",
+    "code_runs",
   ]) {
     it(`${table}: an agency sees only its own rows, even with no WHERE clause`, async () => {
       const rows = await asAgency<{ agency_id: string }>(a.agency.id, sql.raw(`select agency_id from ${table}`));
@@ -97,7 +110,7 @@ describe("agency isolation (row-level security)", () => {
     );
     expect(updated.rowCount).toBe(0);
     const deleted = await withAgency(appDb, a.agency.id, (tx) =>
-      tx.execute(sql`delete from telemetry_events where session_id = ${sessionB}`),
+      tx.execute(sql`delete from placement_outcomes where session_id = ${sessionB}`),
     );
     expect(deleted.rowCount).toBe(0);
   });

@@ -24,6 +24,6 @@ The compliance framework makes the agency the controller and asks StickHire to h
 2. **A link that works any number of times until it expires.** A forwarded or leaked link could be used by someone else during the session.
 3. **A link that works exactly once and then never again.** A refresh would lock the candidate out mid-test.
 
-## Not yet decided
+## Decided later
 
-- The longest time a started session may be resumed. This belongs with the sandbox design in Phase 3.
+- How long a started session may be resumed: until its deadline (start time plus the task's time limit) plus 30 seconds' grace. Decided in ADR 005 (Phase 3).

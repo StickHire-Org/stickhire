@@ -51,13 +51,13 @@ test("a recruiter sets up a role and invites a candidate, who reads the notice a
   await cPage.getByLabel("Switch timing signals off for my assessment").check();
   await cPage.getByLabel("I have read this notice").check();
   await cPage.getByRole("button", { name: "Start the assessment" }).click();
-  await expect(cPage.getByRole("heading", { name: `Your assessment: ${roleTitle}` })).toBeVisible();
+  await expect(cPage.getByRole("heading", { name: roleTitle, level: 1 })).toBeVisible();
   await expect(cPage.getByText("Synthetic e2e task: reverse a string.")).toBeVisible();
-  await expect(cPage.getByText(/Timing signals are switched off/)).toBeVisible();
+  await expect(cPage.getByText("Timing signals are switched off for this assessment.")).toBeVisible();
 
   // A refresh resumes the same session.
   await cPage.reload();
-  await expect(cPage.getByRole("heading", { name: `Your assessment: ${roleTitle}` })).toBeVisible();
+  await expect(cPage.getByRole("heading", { name: roleTitle, level: 1 })).toBeVisible();
 
   // Someone else with the same link cannot start a second session.
   const other = await browser.newContext();

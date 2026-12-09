@@ -45,6 +45,13 @@ async function seedDemoRole(db: ReturnType<typeof ownerDb>["db"], agencyId: stri
         "SYNTHETIC DEMO TASK.\n\nA function that totals an order returns the wrong amount when a discount is applied. Find the bug, fix it, and add a test that would have caught it. Explain your change in a short note.",
       timeLimitMinutes: 30,
       assistantEnabled: true,
+      language: "python",
+      starterCode:
+        "def order_total(prices, discount_percent):\n    \"\"\"Total of the prices, less a percentage discount, rounded to 2 places.\"\"\"\n    total = sum(prices)\n    return round(total - discount_percent, 2)\n",
+      starterTests:
+        "import unittest\nfrom solution import order_total\n\n\nclass OrderTotalTest(unittest.TestCase):\n    def test_no_discount(self):\n        self.assertEqual(order_total([10, 5], 0), 15)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+      hiddenTests:
+        "import unittest\nfrom solution import order_total\n\n\nclass HiddenTest(unittest.TestCase):\n    def test_no_discount(self):\n        self.assertEqual(order_total([10, 5], 0), 15)\n\n    def test_ten_percent(self):\n        self.assertEqual(order_total([100], 10), 90)\n\n    def test_rounding(self):\n        self.assertEqual(order_total([9.99, 0.01], 15), 8.5)\n\n    def test_empty(self):\n        self.assertEqual(order_total([], 20), 0)\n",
       rubric: [
         { name: "Correctness", description: "The bug is fixed and existing behaviour is kept.", weight: 50 },
         { name: "Testing", description: "A test that fails before the fix and passes after.", weight: 30 },
