@@ -1,0 +1,26 @@
+.floating {
+  position: absolute;
+  font-size: calc(var(--note-size) * var(--note-scale, 1));
+  animation: stick-on 0.7s ease-out both;
+}
+
+/* Drops from -40px and -14deg, overshoots a little, then settles. */
+@keyframes stick-on {
+  0% {
+    transform: translateY(-40px) rotate(-14deg);
+    opacity: 0;
+  }
+  60% {
+    transform: rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating {
+    animation: none;
+  }
+}

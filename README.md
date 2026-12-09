@@ -35,7 +35,7 @@ pnpm dev                          # the web app
 pnpm worker                       # in a second terminal: runs candidates' tests in Docker, ends timed-out sessions, deletes expired data
 ```
 
-Open http://localhost:3000 and sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
+Open http://localhost:3000 for the marketing landing page, and http://localhost:3000/signin to sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
 
 To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice, then start the task: a Python function with a bug. **Run tests** needs `pnpm worker` running. The AI assistant is a labelled placeholder until a provider is chosen.
 
@@ -73,10 +73,11 @@ CI (GitHub Actions) runs all of these on every push and pull request.
 | `src/lib/candidate-session.ts` | The candidate workspace: autosave, telemetry, test runs, assistant, submit, deadlines |
 | `src/lib/sandbox/` | The Docker sandbox and per-language settings (ADR 005) |
 | `src/jobs/` | The worker: sandbox runs, ending timed-out sessions, retention deletion |
-| `src/app/a/[token]/use-telemetry.ts` | What the browser captures, and what it never captures |
+| `src/app/(app)/a/[token]/use-telemetry.ts` | What the browser captures, and what it never captures |
 | `src/auth.ts` | Staff sign-in (Auth.js, email magic links) |
-| `src/app/(staff)/` | Staff pages |
-| `src/app/a/[token]/` | Candidate pages (no sign-in; the link is the key) |
+| `src/app/(app)/(staff)/` | Staff pages |
+| `src/app/(app)/a/[token]/` | Candidate pages (no sign-in; the link is the key) |
+| `src/app/(marketing)/`, `src/marketing/` | The marketing site: pages, components, tokens and photos (ADR 006) |
 
 Roles: **agency admin** (team and audit log, plus everything a recruiter does), **recruiter** (candidates and integrity flag review), **StickHire staff** (no default access to agency data). Candidates have no account; they use a single-use link.
 
@@ -89,6 +90,9 @@ Roles: **agency admin** (team and audit log, plus everything a recruiter does), 
   - [003](docs/adr/003-candidate-access-by-single-use-link.md): candidate access by single-use link
   - [004](docs/adr/004-versioned-task-templates-and-assessments.md): versioned task templates and assessments
   - [005](docs/adr/005-code-sandbox.md): running candidate code in a server-side container sandbox
+  - [006](docs/adr/006-marketing-site-styling.md): styling the marketing site with CSS Modules and design tokens
+  - [007](docs/adr/007-marketing-site-hosting.md): marketing site hosting (deferred)
+- `docs/design/`: the marketing site design pack (brand rules, page spec with final copy, tokens).
 - [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
 
 ## Stack

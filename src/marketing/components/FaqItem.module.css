@@ -1,0 +1,59 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.item {
+  border-radius: var(--radius-faq);
+  background: var(--mist);
+  overflow: hidden;
+}
+
+.heading {
+  margin: 0;
+}
+
+.question {
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 26px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: var(--weight-display);
+  color: var(--navy);
+}
+
+/* The focus ring sits inside the rounded card, where overflow would hide an outside one. */
+.question:focus-visible {
+  outline-offset: -3px;
+}
+
+.sign {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--note-yellow);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.answer {
+  max-width: 640px;
+  padding: 0 26px 24px;
+  font-size: 17px;
+  line-height: 1.65;
+  color: var(--text-muted);
+}

@@ -1,0 +1,50 @@
+/* StickHire design tokens, copied from docs/design/stickhire-design/tokens.css.
+   Use these names everywhere; never paste raw hex values into components.
+   Changes from the design pack are marked "added" or "changed". */
+:root {
+  /* Brand colours */
+  --navy: #0F2A4A;            /* text, backgrounds, primary buttons */
+  --navy-hover: #1F4170;      /* primary button hover */
+  --navy-line: #2B4A74;       /* dividers on navy */
+  --note-yellow: #FFD43B;     /* the note, lead accent */
+  --note-yellow-hover: #FFE37A;
+  --peel: #FFF3B0;            /* lifted corner on a yellow note */
+  --peel-shadow: #B88A00;     /* shadow under the peel, used at 40% opacity */
+  --sky: #8CCBF2;
+  --sky-peel: #DDF0FC;
+  --mint: #86DDB0;
+  --mint-peel: #D5F6E5;
+  --navy-peel: #4A6A96;       /* peel for a navy note */
+
+  /* Neutrals */
+  --page: #FFFFFF;
+  --mist: #F3F6FA;            /* card and section backgrounds */
+  --border: #D9E1EC;
+  --text: #13233D;
+  --text-muted: #34445E;      /* body copy */
+  --text-faint: #4A5A74;      /* small notes, captions */
+  --text-on-navy: #C9D5E6;
+  --eyebrow: #8A4B08;         /* small uppercase labels on white (passes contrast) */
+  /* added: colours the design source uses that the token file did not list */
+  --text-on-photo: #DCE6F3;   /* body text on the photo panels */
+  --text-on-navy-faint: #A9B9D0; /* footer small print */
+  --navy-rgb: 15 42 74;       /* --navy as RGB, for the photo panel gradient */
+
+  /* Type */
+  /* changed: next/font serves the fonts from our own domain under generated
+     names, exposed as --font-jakarta and --font-inter on <html>. */
+  --font-display: var(--font-jakarta), 'Plus Jakarta Sans', Inter, system-ui, sans-serif; /* headlines, buttons in cards, the logo */
+  --font-body: var(--font-inter), Inter, system-ui, sans-serif;
+  --weight-display: 800;
+  --weight-display-light: 600; /* the word "Hire" in the logo */
+  --tracking-display: -0.04em; /* headlines; the logo uses -0.03em */
+
+  /* Layout */
+  --container: 1200px;
+  --gutter: 32px;
+  --radius-photo: 32px;        /* 36-40px for large photos and CTA blocks */
+  --radius-card: 28px;
+  --radius-faq: 22px;
+  --radius-pill: 999px;        /* buttons */
+  --section-gap: 96px;
+}
