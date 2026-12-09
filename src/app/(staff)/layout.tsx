@@ -16,7 +16,10 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         <span className="brand">StickHire</span>
         <nav aria-label="Main" className="inline">
           <Link href="/dashboard">Dashboard</Link>
+          {can(user.role, "roles.manage") && <Link href="/roles">Roles</Link>}
+          {can(user.role, "templates.manage") && <Link href="/templates">Task templates</Link>}
           {can(user.role, "team.view") && <Link href="/team">Team</Link>}
+          {can(user.role, "settings.manage") && <Link href="/settings">Settings</Link>}
           {can(user.role, "audit.view") && <Link href="/audit">Audit log</Link>}
         </nav>
         <form action={signOutAction}>

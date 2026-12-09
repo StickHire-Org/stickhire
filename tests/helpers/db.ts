@@ -1,7 +1,16 @@
 import { sql } from "drizzle-orm";
 import { afterAll } from "vitest";
 import { createDb, type Db } from "@/db/client";
-import { users, type UserRole } from "@/db/schema";
+import {
+  assessments,
+  assessmentSessions,
+  jobRoles,
+  taskTemplates,
+  taskTemplateVersions,
+  users,
+  type UserRole,
+} from "@/db/schema";
+import { NOTICE_VERSION } from "@/lib/candidate-notice";
 import type { CurrentUser } from "@/lib/current-user";
 import { createAgencyWithAdmin } from "../../scripts/admin";
 
@@ -34,9 +43,47 @@ export async function makeAgency() {
   const { agency, admin } = await createAgencyWithAdmin(ownerDb, {
     name: `Synthetic Agency ${tag}`,
     adminEmail: `admin-${tag}@agency.example`,
+    privacyContactEmail: `privacy-${tag}@agency.example`,
   });
   const recruiter = await makeUser(agency.id, "recruiter");
   return { agency, admin: toCurrentUser(admin), recruiter };
+}
+
+export const SAMPLE_RUBRIC = [
+  { name: "Correctness", description: "Works as asked.", weight: 60 },
+  { name: "Testing", description: "Covers the change.", weight: 40 },
+];
+
+/** A job role, a one-version template and an open assessment, written by the owner. */
+export async function makeAssessment(agencyId: string, createdBy: string) {
+  const [role] = await ownerDb.insert(jobRoles).values({ agencyId, title: `Role ${unique()}`, createdBy }).returning();
+  const [template] = await ownerDb.insert(taskTemplates).values({ agencyId, name: `Task ${unique()}`, createdBy }).returning();
+  const [version] = await ownerDb
+    .insert(taskTemplateVersions)
+    .values({ agencyId, templateId: template!.id, version: 1, instructions: "Synthetic task.", rubric: SAMPLE_RUBRIC, createdBy })
+    .returning();
+  const [assessment] = await ownerDb
+    .insert(assessments)
+    .values({ agencyId, jobRoleId: role!.id, templateVersionId: version!.id, createdBy })
+    .returning();
+  return { roleId: role!.id, templateId: template!.id, versionId: version!.id, assessmentId: assessment!.id };
+}
+
+/** A started session, written by the owner. */
+export async function makeSession(agencyId: string, assessmentId: string) {
+  const now = new Date();
+  const [s] = await ownerDb
+    .insert(assessmentSessions)
+    .values({
+      agencyId,
+      assessmentId,
+      candidateRef: crypto.randomUUID(),
+      startedAt: now,
+      noticeVersion: NOTICE_VERSION,
+      noticeAcknowledgedAt: now,
+    })
+    .returning();
+  return s!.sessionId;
 }
 
 export async function makeUser(agencyId: string | null, role: UserRole): Promise<CurrentUser> {

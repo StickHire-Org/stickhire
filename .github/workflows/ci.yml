@@ -37,6 +37,7 @@ jobs:
       EMAIL_SERVER: smtp://localhost:1025
       EMAIL_FROM: StickHire CI <no-reply@stickhire.example>
       AUTH_TRUST_HOST: "true"
+      AUTH_URL: http://localhost:3100
       PGPASSWORD: stickhire_ci_only
 
     steps:

@@ -4,6 +4,7 @@ import { parseEnv } from "@/lib/env";
 const valid = {
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
   AUTH_SECRET: "x".repeat(32),
+  AUTH_URL: "http://localhost:3000",
   EMAIL_SERVER: "smtp://localhost:1025",
   EMAIL_FROM: "StickHire <no-reply@stickhire.example>",
 };

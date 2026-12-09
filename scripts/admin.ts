@@ -15,10 +15,13 @@ export function ownerDb() {
 /** Creates an agency and its first admin in one transaction. */
 export async function createAgencyWithAdmin(
   database: ReturnType<typeof ownerDb>["db"],
-  input: { name: string; adminEmail: string; adminName?: string },
+  input: { name: string; adminEmail: string; adminName?: string; privacyContactEmail?: string },
 ) {
   return database.transaction(async (tx) => {
-    const [agency] = await tx.insert(agencies).values({ name: input.name }).returning();
+    const [agency] = await tx
+      .insert(agencies)
+      .values({ name: input.name, privacyContactEmail: input.privacyContactEmail?.trim().toLowerCase() ?? null })
+      .returning();
     if (!agency) throw new Error("Insert returned no row");
     const [admin] = await tx
       .insert(users)

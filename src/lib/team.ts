@@ -5,8 +5,9 @@ import type { Db } from "@/db/client";
 import { authSessions, users } from "@/db/schema";
 import { recordAudit } from "./audit";
 import type { CurrentUser } from "./current-user";
-import { forbidden, invalid, notFound } from "./errors";
-import { can, type Permission } from "./permissions";
+import { invalid, notFound } from "./errors";
+import { parse, requireAgency as requireAgencyActor } from "./guards";
+import type { Permission } from "./permissions";
 
 /**
  * Managing an agency's team. The users table has no row-level security
@@ -43,14 +44,7 @@ export interface TeamMember {
 
 /** Checks the permission and returns the actor's agency id. */
 function requireAgency(actor: CurrentUser, permission: Permission): string {
-  if (!actor.agencyId || !can(actor.role, permission)) throw forbidden();
-  return actor.agencyId;
-}
-
-function parse<T>(schema: z.ZodType<T>, input: unknown): T {
-  const result = schema.safeParse(input);
-  if (!result.success) throw invalid(result.error.issues[0]?.message ?? "Invalid input.");
-  return result.data;
+  return requireAgencyActor(actor, permission).agencyId;
 }
 
 export async function listTeam(database: Db, actor: CurrentUser): Promise<TeamMember[]> {

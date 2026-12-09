@@ -1,19 +1,17 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { assessmentSessions, telemetryEvents, users } from "@/db/schema";
-import { expectDbError, makeAgency, ownerDb } from "../helpers/db";
+import { telemetryEvents, users } from "@/db/schema";
+import { expectDbError, makeAgency, makeAssessment, makeSession, ownerDb } from "../helpers/db";
 
 describe("schema rules", () => {
   let agencyId: string;
   let sessionId: string;
 
   beforeAll(async () => {
-    agencyId = (await makeAgency()).agency.id;
-    const [s] = await ownerDb
-      .insert(assessmentSessions)
-      .values({ agencyId, candidateRef: crypto.randomUUID(), assessmentId: crypto.randomUUID() })
-      .returning();
-    sessionId = s!.sessionId;
+    const a = await makeAgency();
+    agencyId = a.agency.id;
+    const { assessmentId } = await makeAssessment(agencyId, a.admin.id);
+    sessionId = await makeSession(agencyId, assessmentId);
   });
 
   const event = (overrides: Partial<typeof telemetryEvents.$inferInsert>) =>

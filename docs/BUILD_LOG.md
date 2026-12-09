@@ -2,6 +2,41 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-09: Phase 2, agency flow
+
+**Built**
+- **Job roles**: the positions an agency is hiring for. They can be archived, which closes their assessments.
+- **Versioned task templates** ([ADR 004](adr/004-versioned-task-templates-and-assessments.md)): instructions, time limit (30 minutes by default), whether the AI assistant is on, and a rubric of up to 10 criteria whose weights add up to 100. Editing writes a new version, and the database refuses changes to existing versions.
+- **Assessments**: a job role paired with one fixed template version. This is the "role simulation version" that `assessment_sessions.assessment_id` refers to, and its foreign key now exists.
+- **Inviting candidates.** StickHire generates the pseudonymous `candidate_ref`, and the link is shown to the recruiter once. Recruiters can switch timing signals off in advance as a reasonable adjustment. They see each link's status (not started, in progress, completed, expired, revoked) and can revoke or reissue links. Reissuing keeps the candidate reference and the adjustment, and leaves the candidate with exactly one working link.
+- **Candidate notice screen.** It covers every point the compliance framework lists for the notice. The candidate confirms they have read it and can switch timing signals off without giving a reason. Nothing starts until they press Start. The session records the notice version and when it was acknowledged. A refresh in the same browser resumes the session; another browser sees "already started".
+- **Agency settings**, for admins only: the privacy contact email shown in the notice, and how long work is kept (default 90 days, 1 to 365). Candidates cannot be invited until the privacy contact is set.
+- Row-level security on all the new tables. The app may only close an assessment, not change its role or version, and may only change an agency's two settings.
+- The synthetic seed now includes a privacy contact and one demo role, task and assessment per agency.
+
+**Why some things are the way they are**
+- **Notice, not consent.** The brief says "consent screens", but the compliance framework says consent is usually not an appropriate basis for candidates, and that assessment likely rests on the agency's legitimate interests with a clear notice. The candidate therefore confirms they have *read* the notice. The optional "keep my results for future roles" consent the framework mentions is not built, because nothing would use it yet.
+- **No free-text candidate name or label.** Candidates are identified to StickHire only by the generated reference, so recruiters cannot type names into StickHire by mistake. The agency keeps the link between the reference and the person.
+
+**Bugs found and fixed during the phase**
+- After a validation error, forms cleared everything the user had typed (React 19 resets forms after an action). Forms now keep their values on error and clear on success. A browser test covers this.
+- When a page showed two issued links, the second had no accessible label because both used the same HTML id. Each now gets a unique id.
+- Reissuing from an old, already-revoked link could leave a candidate with two working links. Reissue now revokes every unused link the candidate holds for that assessment.
+
+**Tests**
+- 99 unit and integration tests, all passing. New ones cover agency isolation on the new tables, immutable template versions, two edits at the same moment, rubric validation, settings permissions, the notice-first start, notice version changes, timing-signal adjustments, closed assessments, reissue, and a check that no candidate name or email column exists.
+- 8 browser tests, all passing. New ones cover the recruiter-to-candidate journey (create template, role, assessment, invite, notice, start, refresh to resume, second browser refused, status shown to the recruiter), revoke and reissue, and settings being admin-only.
+
+**Not done**
+- The candidate workspace (editor, AI assistant, submission, telemetry) is Phase 3. After starting, candidates see the instructions and a placeholder.
+- Task language, starter code and tests are not part of a template yet. They depend on the sandbox design (Phase 3 ADR).
+- The notice is marked **draft**. The wording, and the AI assistant provider named in it, must be confirmed by a data protection specialist before any real candidate sees it.
+- The retention settings are stored and shown in the notice, but deletion is not enforced yet (Phases 3 and 6).
+
+**Open questions**
+- Should templates also come from a StickHire library shared across agencies, or stay agency-owned only? At the moment they are agency-owned.
+- How long a started session may be resumed (from ADR 003; still Phase 3).
+
 ## 2026-12-09: Phase 1, foundation
 
 **Built**
