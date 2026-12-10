@@ -35,7 +35,16 @@ export default defineConfig({
       // Magic links must point at the test server. Pooling is switched on
       // with a throwaway key made for this run (synthetic data only), so
       // the pooled report page can be tested.
-      env: { AUTH_URL: BASE_URL, POOLING_ENABLED: "true", POOLING_KEY: randomBytes(32).toString("base64") },
+      // Rate limits are relaxed: the tests sign in as the same synthetic
+      // users many times. The CSP mode is report-only unless CSP_MODE is
+      // set; tests/e2e/fixtures.ts fails any test with a violation.
+      env: {
+        AUTH_URL: BASE_URL,
+        POOLING_ENABLED: "true",
+        POOLING_KEY: randomBytes(32).toString("base64"),
+        RATE_LIMIT_RELAXED: "true",
+        CSP_MODE: process.env.CSP_MODE ?? "report-only",
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

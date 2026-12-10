@@ -1,10 +1,12 @@
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { type Tx, withAgency, withoutAgency } from "@/db/agency-scope";
 import type { Db } from "@/db/client";
 import { assessments, assessmentSessions, codeRuns, taskTemplateVersions, telemetryEvents } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { logError } from "@/lib/log";
 import { poolingEnabled } from "@/lib/pooling/key";
 import { afterSessionEnded, DEADLINE_GRACE_SECONDS } from "@/lib/candidate-session";
+import type { HiddenTestsResult } from "@/lib/scoring/features";
 import { storeSessionFeatures } from "@/lib/scoring/store";
 import { runInSandbox, type SandboxInput, type SandboxResult } from "@/lib/sandbox/runner";
 
@@ -23,8 +25,23 @@ export type Runner = (input: SandboxInput) => Promise<SandboxResult>;
  * written from the result, on the server, so the candidate's browser
  * cannot fake them.
  */
-export async function processNextRun(database: Db, runner: Runner = (i) => runInSandbox(i)): Promise<boolean> {
-  const claimed = await database.execute<{ run_id: string; agency_id: string }>(sql`select run_id, agency_id from claim_code_run()`);
+/** How many sandbox runs one agency may have running at once, so one agency cannot fill every runner. */
+export const MAX_RUNS_PER_AGENCY = runsPerAgency(process.env.MAX_RUNS_PER_AGENCY);
+
+/** A positive whole number, or 2. An empty or invalid value must not become 0, which would stop every run. */
+export function runsPerAgency(value: string | undefined): number {
+  const n = Number(value);
+  return value && Number.isInteger(n) && n > 0 ? n : 2;
+}
+
+export async function processNextRun(
+  database: Db,
+  runner: Runner = (i) => runInSandbox(i),
+  maxPerAgency = MAX_RUNS_PER_AGENCY,
+): Promise<boolean> {
+  const claimed = await database.execute<{ run_id: string; agency_id: string; attempt: number }>(
+    sql`select run_id, agency_id, attempt from claim_code_run(${maxPerAgency})`,
+  );
   const job = claimed.rows[0];
   if (!job) return false;
 
@@ -49,13 +66,16 @@ export async function processNextRun(database: Db, runner: Runner = (i) => runIn
       hidden: run.run.kind === "submission",
     });
   } catch (err) {
-    console.error("Sandbox failure", err);
+    logError("sandbox.failed", err, { runId: job.run_id });
     result = { status: "error", passCount: 0, failCount: 0, durationMs: 0, output: "The sandbox could not run this code." };
   }
 
   const finishedAt = new Date();
   await withAgency(database, job.agency_id, async (tx) => {
-    await tx
+    // Only the current claim may finish the run. If this runner was too
+    // slow and the run was claimed again, its late result is dropped, so a
+    // run never produces two sets of telemetry or two scores.
+    const updated = await tx
       .update(codeRuns)
       .set({
         status: result.status,
@@ -65,7 +85,9 @@ export async function processNextRun(database: Db, runner: Runner = (i) => runIn
         output: result.output,
         finishedAt,
       })
-      .where(eq(codeRuns.id, job.run_id));
+      .where(and(eq(codeRuns.id, job.run_id), eq(codeRuns.status, "running"), eq(codeRuns.attempts, job.attempt)))
+      .returning({ id: codeRuns.id });
+    if (updated.length === 0) return;
     if (run.run.kind === "candidate") {
       const base = { sessionId: run.run.sessionId, agencyId: job.agency_id, eventTime: finishedAt, area: "editor" as const };
       await tx.insert(telemetryEvents).values([
@@ -98,6 +120,38 @@ export async function finalizeExpiredSessions(database: Db, now = new Date()): P
   return ended.rows.length;
 }
 
+/**
+ * Works out scores for ended sessions that never got them: the worker
+ * stopped between a hidden-test run and storing the features, or the run
+ * failed for good. Uses the latest finished hidden-test result (an error
+ * if the runner gave up), or "no hidden tests". Every few minutes.
+ *
+ * Safe to repeat: storeSessionFeatures keeps a session's first result,
+ * and flags are unique per session, rule and rules version.
+ */
+export async function recoverMissingScores(database: Db, now = new Date()): Promise<number> {
+  const due = await database.execute<{ session_id: string; agency_id: string }>(
+    sql`select session_id, agency_id from sessions_needing_scores(${now})`,
+  );
+  for (const row of due.rows) {
+    await withAgency(database, row.agency_id, async (tx) => {
+      const [last] = await tx
+        .select()
+        .from(codeRuns)
+        .where(and(eq(codeRuns.sessionId, row.session_id), eq(codeRuns.kind, "submission")))
+        .orderBy(desc(codeRuns.createdAt))
+        .limit(1);
+      const hidden: HiddenTestsResult = !last
+        ? { status: "none" }
+        : last.status === "passed" || last.status === "failed"
+          ? { status: last.status, passed: last.passCount ?? 0, failed: last.failCount ?? 0 }
+          : { status: last.status === "timeout" ? "timeout" : "error", passed: 0, failed: 0 };
+      await storeSessionFeatures(tx, row.session_id, row.agency_id, hidden);
+    });
+  }
+  return due.rows.length;
+}
+
 /** What the retention job deleted, per agency (null: entries that belong to no agency). */
 export interface Purged {
   agencyId: string | null;
@@ -108,6 +162,8 @@ export interface Purged {
   linksDeleted: number;
   auditDeleted: number;
   erasureRequestsDeleted: number;
+  erasureRestoreCodesDeleted: number;
+  rateLimitsDeleted: number;
 }
 
 const KIND_FIELDS: Record<string, keyof Omit<Purged, "agencyId">> = {
@@ -118,6 +174,8 @@ const KIND_FIELDS: Record<string, keyof Omit<Purged, "agencyId">> = {
   links: "linksDeleted",
   audit: "auditDeleted",
   erasure_requests: "erasureRequestsDeleted",
+  erasure_restore_codes: "erasureRestoreCodesDeleted",
+  rate_limits: "rateLimitsDeleted",
 };
 
 /**
@@ -147,6 +205,8 @@ export async function purgeExpiredData(database: Db, now = new Date(), waitForCo
       linksDeleted: 0,
       auditDeleted: 0,
       erasureRequestsDeleted: 0,
+      erasureRestoreCodesDeleted: 0,
+      rateLimitsDeleted: 0,
     };
     const field = KIND_FIELDS[row.kind];
     if (field) entry[field] += Number(row.deleted);

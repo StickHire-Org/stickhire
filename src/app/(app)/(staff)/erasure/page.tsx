@@ -38,7 +38,8 @@ export default async function ErasurePage() {
         corrections, outcome emails and outcomes. Audit log entries are kept but no longer point to the candidate.</p>
       <p>
         A pooled copy made before the request cannot be found, so it stays. A request made before the copy stops the
-        copy. Deleted data can remain in backups for up to {BACKUP_RETENTION_DAYS} days.
+        copy. Deleted data can remain in backups for up to {BACKUP_RETENTION_DAYS} days; if a backup is restored, the
+        erasure is carried out again.
       </p>
       <ActionForm action={raise} label="Erasure request">
         <label htmlFor="candidateRef">Candidate reference</label>

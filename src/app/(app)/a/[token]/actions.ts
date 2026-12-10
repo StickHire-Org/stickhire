@@ -6,6 +6,7 @@ import type { ActionResult } from "@/components/action-form";
 import { db } from "@/db/client";
 import { startCandidateSession } from "@/lib/candidate-links";
 import { AppError } from "@/lib/errors";
+import { allowRequest } from "@/lib/request-limits";
 import { resumeCookieName, resumeCookieOptions } from "./resume-cookie";
 
 const MESSAGES: Record<string, string> = {
@@ -19,6 +20,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 export async function startAction(token: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  if (!(await allowRequest("candidateLinkIp"))) return { error: "Too many requests. Please wait a few minutes and try again." };
   let result;
   try {
     result = await startCandidateSession(db(), token, {

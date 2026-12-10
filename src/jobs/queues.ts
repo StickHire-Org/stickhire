@@ -14,6 +14,8 @@ export const QUEUES = {
   retention: "retention",
   /** Emails the outcome questions that are due. Daily at 08:00 London time. */
   outcomePrompts: "outcome-prompts",
+  /** Works out scores for sessions the worker missed (it stopped mid-run). Every 5 minutes. */
+  scoreRecovery: "score-recovery",
   /** Carries out pending erasure requests. Hourly; promised within 30 days. */
   erasure: "erasure",
   /** Copies settled placements into the pool. Daily, only while pooling is on. */

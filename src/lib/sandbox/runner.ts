@@ -175,3 +175,33 @@ export async function pullImages(): Promise<void> {
     });
   }
 }
+
+/**
+ * On a deployed server the sandbox must run under gVisor (ADR 011). Given
+ * DEPLOY_ENV, SANDBOX_RUNTIME and the runtimes Docker reports, returns
+ * what is wrong (empty when all is well). Locally and in CI, plain Docker
+ * is allowed.
+ */
+export function sandboxProblems(deployEnv: string | undefined, runtime: string | undefined, available: string[]): string[] {
+  if (!deployEnv) return [];
+  const problems: string[] = [];
+  if (runtime !== "runsc") problems.push("SANDBOX_RUNTIME must be runsc (gVisor) on a deployed server");
+  if (!available.includes("runsc")) problems.push("Docker does not have the runsc (gVisor) runtime installed");
+  return problems;
+}
+
+/** The container runtimes Docker has installed. */
+export async function dockerRuntimes(): Promise<string[]> {
+  return new Promise((resolve) => {
+    const p = spawn("docker", ["info", "--format", "{{json .Runtimes}}"], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    p.stdout.on("data", (d) => (out += String(d)));
+    p.on("close", () => {
+      try {
+        resolve(Object.keys(JSON.parse(out) as Record<string, unknown>));
+      } catch {
+        resolve([]);
+      }
+    });
+  });
+}

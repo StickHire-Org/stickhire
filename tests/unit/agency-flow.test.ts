@@ -61,6 +61,7 @@ describe("candidate notice", () => {
     expect(t).toMatch(/assessment, work, timing signals, scores, flags, marks, placement and outcome records/);
     expect(t).toContain("deleted after 24 months");
     expect(t).toMatch(/backups for up to 35 days/);
+    expect(t).toMatch(/If a backup is ever restored, any deletion made since that backup is carried out again/);
   });
 
   it("states the retention periods, including the agency's own setting", () => {

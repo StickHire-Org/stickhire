@@ -25,6 +25,7 @@ import type { CurrentUser } from "./current-user";
 import { env } from "./env";
 import { forbidden, invalid, notFound } from "./errors";
 import { parse, requireAgency, userActor } from "./guards";
+import { logError } from "./log";
 import { addDays, daysBetween, formatDay, isIsoDate, londonToday } from "./london";
 import { checkpointLabel, RESULT_DEFINITIONS, RESULT_LABELS } from "./outcome-wording";
 import { can } from "./permissions";
@@ -562,7 +563,8 @@ export async function sendDueOutcomePrompts(
       });
       if (done) sent++;
     } catch (err) {
-      console.error("Outcome email failed; it will be tried again tomorrow", err);
+      // Tried again tomorrow. The email record was rolled back with the failure.
+      logError("outcome_email.failed", err, { placementId: d.placement_id });
     }
   }
   return sent;

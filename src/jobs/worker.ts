@@ -7,6 +7,10 @@
  * - Daily at 03:00 UTC: deletes data past retention (pg-boss schedule).
  * - Daily at 08:00 London time: emails the outcome questions that are due.
  * - Hourly: carries out pending erasure requests (promised within 30 days).
+ * - Every 5 minutes: works out scores the worker missed. Safe to repeat.
+ *
+ * On a deployed server (DEPLOY_ENV set) it refuses to start unless the
+ * sandbox runs under gVisor (ADR 011).
  * - Daily at 04:00 London time, only while pooling is on: copies settled
  *   placements into the pool. The key is read once here and never logged.
  */
@@ -18,8 +22,9 @@ import { processErasureRequests } from "@/lib/erasure";
 import { sendDueOutcomePrompts, smtpMailer } from "@/lib/outcomes";
 import { copyDuePlacements, isErasureRace } from "@/lib/pooling/copy";
 import { poolingEnabled, poolingKey } from "@/lib/pooling/key";
-import { pullImages, runInSandbox } from "@/lib/sandbox/runner";
-import { finalizeExpiredSessions, processNextRun, purgeExpiredData } from "./handlers";
+import { logError, logEvent } from "@/lib/log";
+import { dockerRuntimes, pullImages, runInSandbox, sandboxProblems } from "@/lib/sandbox/runner";
+import { finalizeExpiredSessions, processNextRun, purgeExpiredData, recoverMissingScores } from "./handlers";
 import { PGBOSS_SCHEMA, QUEUES } from "./queues";
 
 const CONCURRENCY = Number(process.env.RUNNER_CONCURRENCY ?? 2);
@@ -27,12 +32,14 @@ const RUNTIME = process.env.SANDBOX_RUNTIME || undefined;
 const POLL_MS = 500;
 
 async function main() {
+  const problems = sandboxProblems(process.env.DEPLOY_ENV, RUNTIME, await dockerRuntimes());
+  if (problems.length) throw new Error(`Unsafe sandbox: ${problems.join("; ")}`);
   const { db, pool } = createDb(env().DATABASE_URL);
   console.log("Pulling sandbox images...");
   await pullImages();
 
   const boss = new PgBoss({ connectionString: env().DATABASE_URL, schema: PGBOSS_SCHEMA, migrate: false, createSchema: false });
-  boss.on("error", (err) => console.error("pg-boss:", err));
+  boss.on("error", (err) => logError("pgboss.error", err));
   await boss.start();
   await boss.schedule(QUEUES.finalizeSessions, "* * * * *");
   await boss.schedule(QUEUES.retention, "0 3 * * *");
@@ -49,6 +56,11 @@ async function main() {
   await boss.work(QUEUES.retention, async () => {
     const purged = await purgeExpiredData(db);
     console.log(`Retention: ${purged.length} agencies had data deleted`);
+  });
+  await boss.schedule(QUEUES.scoreRecovery, "*/5 * * * *");
+  await boss.work(QUEUES.scoreRecovery, async () => {
+    const n = await recoverMissingScores(db);
+    if (n) logEvent("scores.recovered", { sessions: n });
   });
   await boss.schedule(QUEUES.erasure, "0 * * * *");
   await boss.work(QUEUES.erasure, async () => {
@@ -81,7 +93,7 @@ async function main() {
         const worked = await processNextRun(db, runner);
         if (!worked) await new Promise((r) => setTimeout(r, POLL_MS));
       } catch (err) {
-        console.error("Run loop:", err);
+        logError("run_loop.failed", err);
         await new Promise((r) => setTimeout(r, POLL_MS * 4));
       }
     }
@@ -100,6 +112,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  logError("worker.stopped", err);
   process.exit(1);
 });
