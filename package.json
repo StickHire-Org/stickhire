@@ -25,7 +25,9 @@
     "audit:check": "tsx scripts/check-audit.ts",
     "erasure:restore": "tsx --env-file-if-exists=.env scripts/erasure-restore.ts",
     "sandbox:pull": "tsx scripts/pull-images.ts",
-    "load:test": "tsx --env-file-if-exists=.env scripts/load-test.ts"
+    "load:test": "tsx --env-file-if-exists=.env scripts/load-test.ts",
+    "sandbox:serve": "tsx src/sandbox-host/main.ts",
+    "sandbox:keys": "tsx scripts/sandbox-keys.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",

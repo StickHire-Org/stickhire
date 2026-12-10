@@ -45,7 +45,8 @@ No replica, backup copy or log export goes to another region.
 | Backups | Automated backups kept **35 days** (the maximum), with point-in-time recovery. Manual snapshots only for a named reason, deleted within 35 days. No cross-region copy |
 | Encryption in transit | TLS 1.2+ at the load balancer (ACM certificate). The app connects to RDS with `sslmode=verify-full` and the RDS CA bundle; `rds.force_ssl = 1`. SMTP to SES uses TLS |
 | Web app | A container service behind an Application Load Balancer, in private subnets. Only the load balancer is public |
-| Worker | A separate container service with database access and no inbound ports |
+| Worker | A separate container service with database access and no inbound ports. It sends candidate code to the sandbox host and has no Docker (ADR 012) |
+| Sandbox host | Its own instance in a private subnet, used for nothing else, with Docker and gVisor. It accepts connections on its port only from the worker's security group. No route to RDS, and no egress except its log endpoint. Instance type and size to choose with the load test |
 | Secrets | AWS Secrets Manager in eu-west-2: `AUTH_SECRET`, the database passwords and `POOLING_KEY`, each readable only by the service that needs it |
 | Logs | CloudWatch Logs in eu-west-2, kept 30 days. Logs carry IDs, never names, emails or tokens (`src/lib/log.ts`) |
 
@@ -76,17 +77,18 @@ Until then, **nothing leaves AWS London**. If the chosen provider cannot keep pr
 In production, candidate code runs on a **separate host** that is used for nothing else:
 
 - **No database credentials.** It cannot reach the database: its security group has no route to RDS.
-- **No secrets in its environment.** It holds no `AUTH_SECRET`, no pooling key and no SMTP credentials.
+- **No secrets in its environment.** It holds no `AUTH_SECRET`, no pooling key and no SMTP credentials. It refuses to start with any of them (ADR 012). The one exception is its TLS key, kept as a root-only file, not in the environment (ADR 012).
 - **No outbound network.** Its security group allows no egress except to its log endpoint. Containers run with `--network none` on top of that. Images are pulled at deploy time, by digest, not at run time.
 - **CPU, memory and time limits** per run, as in ADR 005: 15 seconds, 256 MB with no swap, 1 CPU, 64 processes, 64 open files and 64 KB of output.
-- **gVisor (`runsc`) is required.** Each run's container gets a user-space kernel, so a container escape lands in gVisor and not on the host kernel. The worker refuses to start on a deployed server (`DEPLOY_ENV` set) unless `SANDBOX_RUNTIME=runsc` and Docker reports the `runsc` runtime (`sandboxProblems()` in `src/lib/sandbox/runner.ts`, unit-tested). Local development and CI use plain Docker.
+- **gVisor (`runsc`) is required.** Each run's container gets a user-space kernel, so a container escape lands in gVisor and not on the host kernel. The sandbox host refuses to start on a deployed server (`DEPLOY_ENV` set) unless `SANDBOX_RUNTIME=runsc` and Docker reports the `runsc` runtime (`sandboxProblems()` in `src/lib/sandbox/runner.ts`, unit-tested). Until ADR 012 this check was in the worker. Local development and CI use plain Docker.
 - **Images are pinned by digest** in `src/lib/sandbox/languages.ts`. `pnpm sandbox:pull` pulls exactly those.
 
-**Not built yet: the remote runner.** Today the worker runs Docker on its own host, and that host also holds the database credentials. That is acceptable locally and in CI with synthetic data. **It is not acceptable in production.**
+**The remote runner is built: see [ADR 012](012-remote-sandbox-runner.md).**
 
-- The seam is the `Runner` type in `src/jobs/handlers.ts`. A remote runner implements it by sending the code to the sandbox host and reading back the result.
-- The sandbox host's endpoint takes code and returns results. It never sees a database row, a session ID or a candidate reference.
-- **Production deployment is blocked until the remote runner is built and tested.**
+- The worker sends each run to the sandbox host over HTTPS, signed with a key the sandbox host can only verify.
+- The sandbox host takes code and returns results. It never sees a database row, a session ID or a candidate reference.
+- A deployed worker refuses to start without the sandbox host, so it never runs candidate code itself.
+- What remains for production is creating the machines, security groups, private CA and certificates.
 
 ### 3. Abuse limits
 
@@ -242,7 +244,7 @@ Cost includes the AI assistant, measured in characters sent and received and tur
 ## Not done
 
 - **No cloud resources exist.** No backups exist yet; 35 days is the setting to apply.
-- **The remote runner and the sandbox host.** Production is blocked until they exist (section 2).
+- **The sandbox host machine.** The remote runner is built (ADR 012), but the machine, its security groups and the private CA don't exist yet.
 - **The AI assistant provider** is not chosen. It is an open data-transfer risk.
 - **The penetration test** is scoped ([pentest scope pack](../ops/pentest-scope.md)), not booked. No supplier has been contacted.
 - **The DPIA** is not done. All new documents are drafts for a data protection specialist.

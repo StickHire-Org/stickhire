@@ -2,6 +2,40 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: The remote sandbox runner (after Phase 7)
+
+**Built**
+- **The sandbox host** (`pnpm sandbox:serve`, `src/sandbox-host/`): a small HTTP server that runs code in the existing Docker sandbox.
+  - It receives only the language, the solution, the tests and whether they are hidden. It never gets a run, session, agency or candidate ID.
+  - It logs the status and duration, never code or output.
+  - It runs at most 2 runs at once and answers "busy" beyond that.
+- **It refuses to start with any of the app's secrets in its environment.** On a deployed host, it also refuses to start without gVisor, its TLS files or the pinned images already on the machine.
+- **Signed requests.**
+  - The worker signs each request with an Ed25519 private key. The sandbox host holds only the public key, which is not a secret.
+  - A changed body, a request more than 60 seconds old or a replayed nonce is refused.
+  - `pnpm sandbox:keys` makes a key pair.
+- **TLS with a private CA.** The worker checks the sandbox host's certificate, so code is encrypted on the way and results can't be faked. The host's TLS key is a root-only file. It is the one documented exception to "no secrets on the sandbox host".
+- **Outages.**
+  - If the sandbox host is down, busy, or refuses the signature or certificate, the run goes back to the queue with its attempt given back (`release_code_run()`, migration 0016). The worker waits 5 seconds before claiming again.
+  - Candidates never see an error for code that did not run, and an outage never uses up a submission run's attempts.
+- **A deployed worker refuses to start without the sandbox host** (https, the CA file and the signing key), so the machine with the database credentials never runs candidate code. The gVisor check moved to the sandbox host.
+- **Tests:**
+  - 10 integration tests: signing, tampering, replay, size and shape limits, busy, down, trusted and untrusted TLS, a real Docker run through the host, and an outage then recovery with one score.
+  - 6 unit tests for the start-up rules.
+  - **The end-to-end suite now sends every run through the sandbox host**, with the app's secrets cleared from its environment, so CI checks the whole path.
+- [ADR 012](adr/012-remote-sandbox-runner.md) records the design. ADR 011, the runbook and the pentest scope are updated.
+
+**Why**
+- **The public key on the host:** you set the rule that the sandbox host holds no secrets. A shared HMAC key would break it.
+- **TLS:** network encryption alone can't prove a result came from the sandbox host.
+- **Giving the attempt back:** an outage says nothing about the candidate's code.
+
+**Not done**
+- **No cloud resources exist:** no sandbox host machine, security groups, private CA or certificates. Certificate rotation is manual (runbook).
+- **No alert yet** on `sandbox.unavailable` or a growing queue.
+- **The nonce list is in memory.** After a restart within 60 seconds, a captured request could be replayed once, re-running code the worker already sent. Accepted.
+- **Still open:** the DPIA, the AI provider (an open data-transfer risk) and the penetration test.
+
 ## 2026-12-10: Phase 7, hardening
 
 **Built**
