@@ -42,7 +42,7 @@ async function seedDemoRole(db: ReturnType<typeof ownerDb>["db"], agencyId: stri
       version: 1,
       createdBy,
       instructions:
-        "SYNTHETIC DEMO TASK.\n\nA function that totals an order returns the wrong amount when a discount is applied. Find the bug, fix it, and add a test that would have caught it. Explain your change in a short note.",
+        "SYNTHETIC DEMO TASK.\n\nA function that totals an order returns the wrong amount when a discount is applied. Find the bug, fix it, and add a test that would have caught it. Explain your change in the Notes box.",
       timeLimitMinutes: 30,
       assistantEnabled: true,
       language: "python",
@@ -53,9 +53,9 @@ async function seedDemoRole(db: ReturnType<typeof ownerDb>["db"], agencyId: stri
       hiddenTests:
         "import unittest\nfrom solution import order_total\n\n\nclass HiddenTest(unittest.TestCase):\n    def test_no_discount(self):\n        self.assertEqual(order_total([10, 5], 0), 15)\n\n    def test_ten_percent(self):\n        self.assertEqual(order_total([100], 10), 90)\n\n    def test_rounding(self):\n        self.assertEqual(order_total([9.99, 0.01], 15), 8.5)\n\n    def test_empty(self):\n        self.assertEqual(order_total([], 20), 0)\n",
       rubric: [
-        { name: "Correctness", description: "The bug is fixed and existing behaviour is kept.", weight: 50 },
-        { name: "Testing", description: "A test that fails before the fix and passes after.", weight: 30 },
-        { name: "Explanation", description: "A clear note on the cause and the fix.", weight: 20 },
+        { name: "Correctness", description: "The bug is fixed and existing behaviour is kept.", weight: 50, scoredBy: "hidden_tests" },
+        { name: "Testing", description: "A test that fails before the fix and passes after.", weight: 30, scoredBy: "recruiter" },
+        { name: "Explanation", description: "A clear note on the cause and the fix.", weight: 20, scoredBy: "recruiter" },
       ],
     })
     .returning();

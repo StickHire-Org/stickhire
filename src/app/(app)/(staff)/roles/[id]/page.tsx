@@ -35,6 +35,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
   });
   const [templates, settings] = await Promise.all([listTemplateChoices(db(), user), getAgencySettings(db(), user)]);
   const canInvite = can(user.role, "candidates.invite");
+  const canReport = can(user.role, "reports.view");
 
   return (
     <main>
@@ -44,6 +45,11 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
       <h1>{role.title}</h1>
       {role.description && <p className="instructions">{role.description}</p>}
       {role.archived && <p className="status">This role is archived.</p>}
+      {canReport && (
+        <p>
+          <Link href={`/roles/${role.id}/report`}>Report: finished assessments for this role</Link>
+        </p>
+      )}
 
       {!role.archived && (
         <>
@@ -116,7 +122,15 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                     <td>
                       <code>{l.candidateRef}</code>
                     </td>
-                    <td className="status">{STATUS_LABELS[l.status]}</td>
+                    <td className="status">
+                      {STATUS_LABELS[l.status]}
+                      {canReport && l.status === "completed" && l.sessionId && (
+                        <>
+                          {" "}
+                          <Link href={`/candidates/${l.sessionId}`}>View report</Link>
+                        </>
+                      )}
+                    </td>
                     <td>{l.timingSignalsEnabled ? "On" : "Off (adjustment)"}</td>
                     <td>{l.expiresAt.toISOString().replace("T", " ").slice(0, 16)}</td>
                     <td>

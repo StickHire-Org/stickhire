@@ -58,10 +58,15 @@ export function TemplateFields({
       <textarea id="hiddenTests" name="hiddenTests" className="code" maxLength={50000} defaultValue={defaults?.hiddenTests} />
       <fieldset>
         <legend>Rubric: criteria and weights (weights add up to 100)</legend>
+        <p id="scored-by-help">
+          Each criterion is marked either by the hidden tests (the share that pass) or by a recruiter on a 0 to 4 scale. The
+          work score stays incomplete until a recruiter has marked their criteria.
+        </p>
         <div className="rubric-row" aria-hidden="true">
           <strong>Criterion</strong>
           <strong>What it looks for</strong>
           <strong>Weight</strong>
+          <strong>Marked by</strong>
         </div>
         {Array.from({ length: RUBRIC_ROWS }, (_, i) => (
           <div className="rubric-row" key={i}>
@@ -80,6 +85,15 @@ export function TemplateFields({
               max={100}
               defaultValue={rubric[i]?.weight}
             />
+            <select
+              name={`rubric.${i}.scoredBy`}
+              aria-label={`Criterion ${i + 1} marked by`}
+              aria-describedby="scored-by-help"
+              defaultValue={rubric[i]?.scoredBy ?? "recruiter"}
+            >
+              <option value="recruiter">Recruiter (0 to 4)</option>
+              <option value="hidden_tests">Hidden tests</option>
+            </select>
           </div>
         ))}
         <p>Leave unused rows empty.</p>
@@ -95,8 +109,9 @@ export function readTemplateFields(formData: FormData) {
     const name = String(formData.get(`rubric.${i}.name`) ?? "").trim();
     const description = String(formData.get(`rubric.${i}.description`) ?? "");
     const weight = String(formData.get(`rubric.${i}.weight`) ?? "").trim();
+    const scoredBy = String(formData.get(`rubric.${i}.scoredBy`) ?? "recruiter");
     if (!name && !weight && !description.trim()) continue;
-    rubric.push({ name, description, weight });
+    rubric.push({ name, description, weight, scoredBy });
   }
   return {
     instructions: formData.get("instructions"),

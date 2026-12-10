@@ -15,10 +15,12 @@ import {
   type Language,
   taskTemplateVersions,
   telemetryEvents,
+  type WORK_FILES,
   workFiles,
 } from "@/db/schema";
 import { type AssistantProvider, assistantProvider } from "./assistant/provider";
 import { recordAudit } from "./audit";
+import { storeSessionFeatures } from "./scoring/store";
 import { hashToken } from "./tokens";
 import { invalid } from "./errors";
 import { parse } from "./guards";
@@ -42,6 +44,7 @@ export const MAX_EVENTS_PER_BATCH = 500;
 export const MAX_EVENTS_PER_SESSION = 50_000;
 
 type Session = typeof assessmentSessions.$inferSelect;
+type WorkFile = (typeof WORK_FILES)[number];
 
 export interface TaskContext {
   language: Language;
@@ -138,14 +141,19 @@ export async function endSession(
   await afterSessionEnded(tx, sessionId, agencyId, reason);
 }
 
-/** Queues the submission run and writes the audit entry for an ended session. */
+/**
+ * Queues the submission run and writes the audit entry for an ended
+ * session. With no hidden tests to wait for, the scoring features are
+ * worked out straight away; otherwise the worker does it after the run.
+ */
 export async function afterSessionEnded(
   tx: Tx,
   sessionId: string,
   agencyId: string,
   reason: "submitted" | "time_expired",
 ): Promise<void> {
-  await queueSubmissionRun(tx, sessionId, agencyId);
+  const runId = await queueSubmissionRun(tx, sessionId, agencyId);
+  if (!runId) await storeSessionFeatures(tx, sessionId, agencyId, { status: "none" });
   await recordAudit(tx, {
     actor: reason === "submitted" ? { kind: "candidate" } : { kind: "system" },
     agencyId,
@@ -177,11 +185,23 @@ async function queueSubmissionRun(tx: Tx, sessionId: string, agencyId: string): 
 // Work files
 // ---------------------------------------------------------------------------
 
+export const MAX_NOTES_CHARS = 10_000;
 const code = z.string().max(MAX_CODE_CHARS, `Code is limited to ${MAX_CODE_CHARS} characters per file.`);
-export const workInput = z.object({ solution: code, tests: code });
+/**
+ * Notes are optional so a page opened before Phase 4 can still save its
+ * code; a save without notes leaves the saved notes as they are.
+ */
+export const workInput = z.object({
+  solution: code,
+  tests: code,
+  notes: z.string().max(MAX_NOTES_CHARS, `Notes are limited to ${MAX_NOTES_CHARS} characters.`).optional(),
+});
 
-async function saveFiles(ctx: CandidateContext, files: z.infer<typeof workInput>): Promise<void> {
-  for (const [file, content] of Object.entries(files) as ["solution" | "tests", string][]) {
+async function saveFiles(ctx: CandidateContext, input: z.infer<typeof workInput>): Promise<void> {
+  const { notes, ...code } = input;
+  const files: [WorkFile, string][] = Object.entries(code) as [WorkFile, string][];
+  if (notes !== undefined) files.push(["notes", notes]);
+  for (const [file, content] of files) {
     await ctx.tx
       .insert(workFiles)
       .values({ sessionId: ctx.session.sessionId, agencyId: ctx.agencyId, file, content, updatedAt: ctx.now })
@@ -194,6 +214,7 @@ export async function writeStarterFiles(tx: Tx, sessionId: string, agencyId: str
   await tx.insert(workFiles).values([
     { sessionId, agencyId, file: "solution", content: task.starterCode },
     { sessionId, agencyId, file: "tests", content: task.starterTests },
+    { sessionId, agencyId, file: "notes", content: "" },
   ]);
 }
 
@@ -442,7 +463,7 @@ export interface WorkspaceState {
   deadlineAt: Date;
   timingSignalsEnabled: boolean;
   task: Omit<TaskContext, "starterCode" | "starterTests">;
-  files: { solution: string; tests: string };
+  files: { solution: string; tests: string; notes: string };
   messages: { sender: string; content: string }[];
   lastRun: RunView | null;
 }
@@ -478,6 +499,7 @@ export async function loadWorkspace(database: Db, token: string, secret: string 
         files: {
           solution: files.find((f) => f.file === "solution")?.content ?? "",
           tests: files.find((f) => f.file === "tests")?.content ?? "",
+          notes: files.find((f) => f.file === "notes")?.content ?? "",
         },
         messages,
         lastRun: lastRun ?? null,

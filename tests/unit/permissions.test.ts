@@ -15,6 +15,13 @@ describe("permissions", () => {
     expect(can("recruiter", "audit.view")).toBe(false);
   });
 
+  it("lets agency staff read reports and mark work", () => {
+    for (const role of ["agency_admin", "recruiter"] as const) {
+      expect(can(role, "reports.view")).toBe(true);
+      expect(can(role, "work.mark")).toBe(true);
+    }
+  });
+
   it("gives StickHire staff no default access to agency features", () => {
     for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
       expect(can("stickhire_staff", permission)).toBe(false);

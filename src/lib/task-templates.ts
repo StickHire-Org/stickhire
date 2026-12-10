@@ -2,7 +2,7 @@ import { and, asc, desc, eq, max } from "drizzle-orm";
 import { z } from "zod";
 import { type Tx, withAgency } from "@/db/agency-scope";
 import type { Db } from "@/db/client";
-import { LANGUAGES, type Language, type RubricCriterion, taskTemplates, taskTemplateVersions } from "@/db/schema";
+import { LANGUAGES, type Language, type RubricCriterion, SCORED_BY, taskTemplates, taskTemplateVersions } from "@/db/schema";
 import { recordAudit } from "./audit";
 import type { CurrentUser } from "./current-user";
 import { notFound } from "./errors";
@@ -18,6 +18,8 @@ const criterion = z.object({
   name: z.string().trim().min(1, "Each criterion needs a name.").max(100),
   description: z.string().trim().max(500).default(""),
   weight: z.coerce.number().int("Weights are whole numbers.").min(1, "Each weight is at least 1.").max(100),
+  // Who marks it: the hidden tests (share passed) or a recruiter (0 to 4).
+  scoredBy: z.enum(SCORED_BY, "Choose who marks each criterion.").default("recruiter"),
 });
 
 /**
@@ -31,7 +33,7 @@ export const rubricSchema = z
   .refine((c) => c.reduce((sum, x) => sum + x.weight, 0) === 100, "Rubric weights must add up to 100.")
   .refine((c) => new Set(c.map((x) => x.name.toLowerCase())).size === c.length, "Rubric criteria need different names.");
 
-export const versionInput = z.object({
+const versionFields = z.object({
   instructions: z.string().trim().min(1, "Write the task instructions.").max(20_000),
   timeLimitMinutes: z.coerce.number().int().min(5, "At least 5 minutes.").max(240, "At most 240 minutes.").default(30),
   assistantEnabled: z.boolean().default(true),
@@ -42,9 +44,15 @@ export const versionInput = z.object({
   hiddenTests: z.string().max(50_000).default(""),
 });
 
-export const templateInput = versionInput.extend({
-  name: z.string().trim().min(1, "Give the template a name.").max(200),
-});
+const hiddenTestsPresent = (v: { rubric: RubricCriterion[]; hiddenTests: string }) =>
+  !v.rubric.some((c) => c.scoredBy === "hidden_tests") || v.hiddenTests.trim().length > 0;
+const hiddenTestsMessage = "A criterion is marked by the hidden tests, so add hidden tests (or have a recruiter mark it).";
+
+export const versionInput = versionFields.refine(hiddenTestsPresent, hiddenTestsMessage);
+
+export const templateInput = versionFields
+  .extend({ name: z.string().trim().min(1, "Give the template a name.").max(200) })
+  .refine(hiddenTestsPresent, hiddenTestsMessage);
 
 export interface TemplateSummary {
   id: string;
