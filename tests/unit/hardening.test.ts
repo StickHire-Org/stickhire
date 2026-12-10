@@ -83,6 +83,20 @@ describe("logs carry no personal data", () => {
     expect(redact("session 0b7c2b56-8a1e-4c38-9a77-1f1f7e5e0f11")).toContain("0b7c2b56-8a1e-4c38-9a77-1f1f7e5e0f11");
   });
 
+  it("keeps stack file paths readable, relative to the app's folder, without the message line", () => {
+    const err = new Error("token Zx9_-aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5z for someone@agency.example");
+    err.stack = [
+      `Error: ${err.message}`,
+      `    at processNextRun (${process.cwd()}/src/jobs/handlers-with-a-long-file-name.ts:62:20)`,
+      `    at file://${process.cwd()}/tests/integration/candidate-session.test.ts:192:15`,
+    ].join("\n");
+    const d = describeError(err);
+    expect(d.stack).toBe(
+      "at processNextRun (src/jobs/handlers-with-a-long-file-name.ts:62:20) | at tests/integration/candidate-session.test.ts:192:15",
+    );
+    expect(d.errorMessage).not.toMatch(/Zx9_|someone@/);
+  });
+
   it("logs an error by name and redacted message, preferring the database's own message over the query", () => {
     const pg = Object.assign(new Error('duplicate key value violates unique constraint "users_email_key"'), { name: "error" });
     const wrapped = new Error("Failed query: insert into users (email) values ($1)\nparams: someone@agency.example", { cause: pg });
