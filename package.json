@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed-synthetic.ts",
+    "outcomes:send": "tsx --env-file-if-exists=.env scripts/send-outcome-prompts.ts",
     "create-agency": "tsx --env-file-if-exists=.env scripts/create-agency.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",

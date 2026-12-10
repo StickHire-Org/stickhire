@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useId, useRef } from "react";
+import { formatDateTime } from "@/lib/london";
 
 /** A candidate link, shown to the recruiter once, straight after it is issued. */
 export interface IssuedLinkView {
@@ -76,7 +77,7 @@ function IssuedLink({ issued }: { issued: IssuedLinkView }) {
       <p>
         Candidate reference: <code data-testid="candidate-ref">{issued.candidateRef}</code>
         <br />
-        Link expires: {new Date(issued.expiresAt).toUTCString()}
+        Link expires: {formatDateTime(new Date(issued.expiresAt))}
       </p>
     </div>
   );

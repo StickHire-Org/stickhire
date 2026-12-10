@@ -28,7 +28,7 @@ export default async function ReviewQueuePage() {
               <th scope="col">Candidate reference</th>
               <th scope="col">Role</th>
               <th scope="col">Flag</th>
-              <th scope="col">Raised (UTC)</th>
+              <th scope="col">Raised</th>
               <th scope="col">Decision</th>
             </tr>
           </thead>

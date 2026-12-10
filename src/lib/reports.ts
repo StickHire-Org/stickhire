@@ -26,6 +26,7 @@ import { recordAudit } from "./audit";
 import type { CurrentUser } from "./current-user";
 import { invalid, notFound } from "./errors";
 import { type AgencyActor, parse, requireAgency, userActor } from "./guards";
+import { type PlacementView, placementViews } from "./outcomes";
 import type { SessionFeatures } from "./scoring/features";
 import { type AiScore, aiCollaborationScore, type WorkScore, workScore } from "./scoring/scores";
 
@@ -80,6 +81,8 @@ export interface CandidateReport {
   files: { solution: string; tests: string; notes: string } | null;
   messages: { sender: string; content: string }[];
   runs: { kind: string; status: string; passCount: number | null; failCount: number | null; createdAt: Date }[];
+  /** Set once the agency records that this candidate was placed. */
+  placement: PlacementView | null;
 }
 
 /** The latest mark per criterion index, from marks ordered newest first. */
@@ -188,6 +191,8 @@ export async function getCandidateReport(database: Db, actor: CurrentUser, sessi
       .where(eq(codeRuns.sessionId, sessionId))
       .orderBy(asc(codeRuns.createdAt));
 
+    const [placement] = await placementViews(tx, { sessionId });
+
     await recordAudit(tx, {
       actor: userActor(a),
       agencyId: a.agencyId,
@@ -219,6 +224,7 @@ export async function getCandidateReport(database: Db, actor: CurrentUser, sessi
       files: files.length > 0 ? { solution: file("solution"), tests: file("tests"), notes: file("notes") } : null,
       messages,
       runs,
+      placement: placement ?? null,
     };
   });
 }

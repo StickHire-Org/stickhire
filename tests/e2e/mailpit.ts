@@ -28,3 +28,19 @@ export async function countEmails(to: string, since: Date): Promise<number> {
   const { messages } = (await res.json()) as MailpitSearch;
   return messages.filter((m) => new Date(m.Created) >= since).length;
 }
+
+/** Waits for an outcome email to `to` that mentions `candidateRef`, and returns its link. */
+export async function waitForOutcomeLink(to: string, candidateRef: string, timeoutMs = 10_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}" subject:"Did the placement last?"`)}`);
+    const { messages } = (await res.json()) as MailpitSearch;
+    for (const m of messages) {
+      const msg = (await (await fetch(`${MAILPIT}/api/v1/message/${m.ID}`)).json()) as { Text: string };
+      const link = msg.Text.match(/https?:\/\/\S+\/o\/[\w-]+/)?.[0];
+      if (link && msg.Text.includes(candidateRef)) return link;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`No outcome email for ${candidateRef}`);
+}

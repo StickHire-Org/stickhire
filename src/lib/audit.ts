@@ -35,7 +35,12 @@ export type AuditAction =
   | "role_report.viewed"
   | "review_queue.viewed"
   | "rubric.marked"
-  | "flag.reviewed";
+  | "flag.reviewed"
+  | "placement.recorded"
+  | "placement_outcome.recorded"
+  | "outcome_prompt.sent"
+  | "outcomes.viewed"
+  | "outcomes.reports_given_viewed";
 
 export type AuditActor =
   | { kind: "user"; userId: string; role: UserRole }

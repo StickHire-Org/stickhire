@@ -4,12 +4,13 @@ Telemetry and AI-fraud assessment for boutique UK tech recruitment agencies. Can
 
 ## Status
 
-Phases 1 to 4 are built:
+Phases 1 to 5 are built:
 
 - **Phase 1, foundation:** schema and migrations, staff sign-in by magic link, roles, agency isolation and the audit log.
 - **Phase 2, agency flow:** job roles, versioned task templates with rubrics, assessments, candidate invites by single-use link, the candidate notice and agency settings.
 - **Phase 3, sandbox and telemetry:** the candidate workspace (code, tests, AI assistant, timer, submit), test runs in a locked-down Docker sandbox, browser telemetry (timing and counts only), deadlines and retention deletion.
 - **Phase 4, scoring and integrity:** rules-based work and AI-collaboration scores, integrity flags for human review, recruiter marking, a candidate notes box, and printable reports for agency staff (ADR 008).
+- **Phase 5, outcome loop:** recording placements, outcome emails at the end of the rebate window (and optionally day 30) with a link that records nothing until a button is pressed, outcome corrections, and "reports given" (ADR 009).
 
 See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 
@@ -41,6 +42,8 @@ Open http://localhost:3000 for the marketing landing page, and http://localhost:
 To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice, then start the task: a Python function with a bug. **Run tests** needs `pnpm worker` running. The AI assistant is a labelled placeholder until a provider is chosen.
 
 After the candidate submits, the role page shows **View report** next to them. The report starts with "Prototype rules, not validated. A person makes the decision." The work score stays *incomplete* until you mark the criteria a recruiter marks. Flags, if any, are listed under **Flags to review**.
+
+To try the outcome loop: on the candidate's report, record a placement with a start date more than 90 days ago. Run `pnpm outcomes:send` (the worker does this daily at 08:00 London time), open the email in Mailpit, and answer with a button. **Outcomes** shows the answer and the agency's "reports given". The rebate window and day-30 emails are in **Settings**.
 
 Synthetic accounts: `admin@agency-a.example`, `recruiter@agency-a.example`, the same for `agency-b`, and `staff@stickhire.example` (StickHire staff, no agency access).
 
@@ -78,13 +81,16 @@ CI (GitHub Actions) runs all of these on every push and pull request.
 | `src/jobs/` | The worker: sandbox runs, scoring features once the hidden tests finish, ending timed-out sessions, retention deletion |
 | `src/lib/scoring/` | The scoring rules (ADR 008): features, flags and scores. Pure functions, versioned |
 | `src/lib/reports.ts` | Candidate and role reports, marking, flag review. Each is audited |
+| `src/lib/outcomes.ts` | Placements, outcome emails and the email link, outcomes and "reports given" (ADR 009) |
+| `src/lib/london.ts` | Dates and deadlines in London time |
 | `src/app/(app)/a/[token]/use-telemetry.ts` | What the browser captures, and what it never captures |
 | `src/auth.ts` | Staff sign-in (Auth.js, email magic links) |
 | `src/app/(app)/(staff)/` | Staff pages |
 | `src/app/(app)/a/[token]/` | Candidate pages (no sign-in; the link is the key) |
+| `src/app/(app)/o/[token]/` | The outcome email's page (no sign-in; opening it records nothing) |
 | `src/app/(marketing)/`, `src/marketing/` | The marketing site: pages, components, tokens and photos (ADR 006) |
 
-Roles: **agency admin** (team and audit log, plus everything a recruiter does), **recruiter** (candidates, reports, marking and integrity flag review), **StickHire staff** (no default access to agency data). Candidates have no account; they use a single-use link.
+Roles: **agency admin** (team and audit log, plus everything a recruiter does), **recruiter** (candidates, reports, marking and integrity flag review), **StickHire staff** (no default access to agency data; they see only each agency's "reports given" counts). Candidates have no account; they use a single-use link.
 
 ## Documents
 
@@ -98,6 +104,7 @@ Roles: **agency admin** (team and audit log, plus everything a recruiter does), 
   - [006](docs/adr/006-marketing-site-styling.md): styling the marketing site with CSS Modules and design tokens
   - [007](docs/adr/007-marketing-site-hosting.md): marketing site hosting (deferred)
   - [008](docs/adr/008-rules-based-scoring-and-integrity-flags.md): rules-based scoring, integrity flags and reports
+  - [009](docs/adr/009-outcome-loop.md): the outcome loop
 - `docs/design/`: the marketing site design pack (brand rules, page spec with final copy, tokens).
 - [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what each phase built, why, and what is not done.
 

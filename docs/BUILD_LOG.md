@@ -2,6 +2,33 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Phase 5, outcome loop
+
+**Built**
+- **Placements.** A recruiter records a placement, with a start date, from the candidate's report. The agency's rebate window (a new setting, default 90 days) and its day-30 choice (a new setting, off by default) are copied onto the placement, so changing the settings later never alters it.
+- **Outcome emails.** A daily job at 08:00 London time emails the recruiter who placed the candidate at the end of the window, and at day 30 if that was on. It sends one reminder after 7 days and stops asking once someone has left. If that recruiter has been deactivated, the email goes to the longest-standing agency admin. Emails carry the role, the candidate reference and the start date, never a name.
+- **A link scanners cannot trigger.** The email link opens a page with the definitions and three buttons. Opening it (a GET) records nothing; only a button press does, once. The audit entry says "via email link". Corrections need sign-in. An integration test and an end-to-end test prove that GET requests record nothing.
+- **Outcomes** are append-only: corrections add a row and the latest counts, with the history shown. Reasons come from a fixed list with no free text: required for "left" and "rebate", refused for "stayed". "Stayed", "Left" and "Rebate" are defined on screen.
+- **Reports given.** The agency sees its own rate on **Outcomes**. StickHire staff see every agency's counts on **Reports given**, through a database function that returns counts only. Both pages are audited.
+- **London time.** Every date and deadline uses Europe/London, including dates on pages built earlier, which used to be shown in UTC.
+- **Only hired people get outcomes.** The report banner and the Outcomes page both say so.
+- `pnpm outcomes:send` runs the email job by hand.
+- [ADR 009](adr/009-outcome-loop.md) records the design.
+
+**Why**
+- The window is copied onto each placement because changing a setting must not silently move existing deadlines.
+- Buttons instead of one-click links, because mail scanners open links on their own.
+- The response rate is watched because agencies may skip reporting failures.
+
+**Awaiting confirmation (nothing built yet)**
+- **Retention of outcomes.** Proposed: delete placements, outcomes and sent-email records 12 months after the window ends, in the daily retention job. De-identified calibration records (Phase 6) follow the framework's own rule.
+- **Candidate notice.** It says the agency "records whether the placement lasted". It does not mention the start date, the reason category, or how long these records are kept. Proposed wording: "If you are hired, the agency records your start date and, at the end of its rebate window (and possibly after 30 days), whether you are still in the role. If you have left, it also records a reason chosen from a short list, such as 'left for another offer'. These records are kept for 12 months after the rebate window ends. StickHire uses them, with names and agency details removed, to check how well scores line up with outcomes across agencies." This needs a new notice version.
+
+**Not done**
+- No calibration and no scores-against-outcomes view (Phase 6).
+- A wrong start date cannot be corrected in the app.
+- No ATS integration. Every placement needs a finished assessment.
+
 ## 2026-12-10: Phase 4, scoring and integrity
 
 **Built**

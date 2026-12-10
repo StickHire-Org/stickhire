@@ -57,6 +57,20 @@
       "when": 1796851539675,
       "tag": "0007_scoring_integrity_security",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796868914210,
+      "tag": "0008_outcome_loop",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796868915857,
+      "tag": "0009_outcome_loop_security",
+      "breakpoints": true
     }
   ]
 }

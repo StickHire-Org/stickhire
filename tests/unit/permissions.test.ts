@@ -22,9 +22,11 @@ describe("permissions", () => {
     }
   });
 
-  it("gives StickHire staff no default access to agency features", () => {
+  it("gives StickHire staff no default access to agency features, only the counts-only 'reports given' view", () => {
     for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
-      expect(can("stickhire_staff", permission)).toBe(false);
+      expect(can("stickhire_staff", permission)).toBe(permission === "outcomes.reports_given_all");
     }
+    expect(can("agency_admin", "outcomes.reports_given_all")).toBe(false);
+    expect(can("recruiter", "outcomes.record")).toBe(true);
   });
 });

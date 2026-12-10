@@ -11,6 +11,8 @@ export interface AgencySettings {
   name: string;
   privacyContactEmail: string | null;
   workRetentionDays: number;
+  rebateWindowDays: number;
+  day30Prompts: boolean;
 }
 
 export const settingsInput = z.object({
@@ -20,6 +22,13 @@ export const settingsInput = z.object({
     .int("Enter a whole number of days.")
     .min(1, "Keep work for at least 1 day.")
     .max(365, "Keep work for at most 365 days."),
+  rebateWindowDays: z.coerce
+    .number()
+    .int("Enter a whole number of days.")
+    .min(1, "The rebate window is at least 1 day.")
+    .max(365, "The rebate window is at most 365 days.")
+    .optional(),
+  day30Prompts: z.boolean().optional(),
 });
 
 /** Read by any agency user: the invite page needs to know if the contact is set. */
@@ -31,6 +40,8 @@ export async function getAgencySettings(database: Db, actor: CurrentUser): Promi
         name: agencies.name,
         privacyContactEmail: agencies.privacyContactEmail,
         workRetentionDays: agencies.workRetentionDays,
+        rebateWindowDays: agencies.rebateWindowDays,
+        day30Prompts: agencies.day30Prompts,
       })
       .from(agencies)
       .where(eq(agencies.id, agencyId));
@@ -50,7 +61,11 @@ export async function updateAgencySettings(database: Db, actor: CurrentUser, inp
       action: "settings.updated",
       targetType: "agency",
       targetId: a.agencyId,
-      metadata: { workRetentionDays: values.workRetentionDays },
+      metadata: {
+        workRetentionDays: values.workRetentionDays,
+        rebateWindowDays: values.rebateWindowDays ?? null,
+        day30Prompts: values.day30Prompts ?? null,
+      },
     });
   });
 }

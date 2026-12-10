@@ -24,7 +24,8 @@ export function WorkScoreSummary({ work }: { work: WorkScore }) {
 
 export const MARK_LABELS = ["0: not shown", "1: weak", "2: partly shown", "3: mostly shown", "4: fully shown"] as const;
 
-export const formatDate = (d: Date) => d.toISOString().replace("T", " ").slice(0, 16);
+/** Dates on reports are shown in London time. */
+export { formatDateTime as formatDate } from "@/lib/london";
 
 export function formatDuration(ms: number): string {
   const s = Math.round(ms / 1000);

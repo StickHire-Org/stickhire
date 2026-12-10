@@ -9,6 +9,10 @@ import { getCandidateReport } from "@/lib/reports";
 import { DECISION_LABELS, FLAG_GUIDANCE, FLAG_TITLES, flagSummary, innocentCauses } from "@/lib/scoring/flags";
 import { requireUser } from "@/lib/session";
 import { aiScoreText, formatDate, formatDuration, MARK_LABELS, WorkScoreSummary } from "../../report-format";
+import { londonToday } from "@/lib/london";
+import { recordPlacementAction } from "../../outcomes/actions";
+import { OutcomeDefinitions } from "../../outcomes/definitions";
+import { PlacementCard } from "../../outcomes/placement-card";
 import { markAction, reviewFlagAction } from "./actions";
 
 /** The printable report for one candidate's finished assessment. Agency staff only. */
@@ -21,6 +25,7 @@ export default async function CandidateReportPage({ params }: { params: Promise<
   });
   const canMark = can(user.role, "work.mark");
   const canReview = can(user.role, "flags.review");
+  const canRecordOutcomes = can(user.role, "outcomes.record");
   const t = r.features?.timing ?? null;
 
   return (
@@ -39,7 +44,7 @@ export default async function CandidateReportPage({ params }: { params: Promise<
         <dd>
           {r.roleTitle}: {r.templateName}, version {r.templateVersion} ({r.language})
         </dd>
-        <dt>Finished (UTC)</dt>
+        <dt>Finished</dt>
         <dd>
           {r.endedAt && formatDate(r.endedAt)} ({r.endReason === "time_expired" ? "time ran out" : "submitted"})
         </dd>
@@ -195,6 +200,29 @@ export default async function CandidateReportPage({ params }: { params: Promise<
             )}
           </div>
         ))}
+      </section>
+
+      <section aria-labelledby="placement-heading">
+        <h2 id="placement-heading">Placement and outcome</h2>
+        {r.placement ? (
+          <>
+            <PlacementCard p={r.placement} today={londonToday()} canRecord={canRecordOutcomes} />
+            <OutcomeDefinitions />
+          </>
+        ) : canRecordOutcomes ? (
+          <ActionForm action={recordPlacementAction.bind(null, r.sessionId)} label="Record a placement">
+            <p>
+              If this candidate was placed, record the start date. StickHire will ask whether the hire stayed at the end of
+              the agency&apos;s rebate window. The window length is copied from the agency&apos;s settings now and does not
+              change later.
+            </p>
+            <label htmlFor="startDate">Start date</label>
+            <input id="startDate" name="startDate" type="date" required />{" "}
+            <button type="submit">Record placement</button>
+          </ActionForm>
+        ) : (
+          <p>Not placed.</p>
+        )}
       </section>
 
       <section aria-labelledby="submitted-heading">

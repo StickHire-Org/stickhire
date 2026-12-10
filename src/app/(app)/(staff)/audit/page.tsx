@@ -1,5 +1,6 @@
 import { db } from "@/db/client";
 import { listAudit } from "@/lib/audit-view";
+import { formatDateTime } from "@/lib/london";
 import { requireUser } from "@/lib/session";
 
 export default async function AuditPage() {
@@ -13,7 +14,7 @@ export default async function AuditPage() {
       <table>
         <thead>
           <tr>
-            <th scope="col">When (UTC)</th>
+            <th scope="col">When</th>
             <th scope="col">Who</th>
             <th scope="col">Action</th>
             <th scope="col">Target</th>
@@ -22,7 +23,7 @@ export default async function AuditPage() {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{r.occurredAt.toISOString().replace("T", " ").slice(0, 19)}</td>
+              <td>{formatDateTime(r.occurredAt)}</td>
               <td>{r.actorEmail ?? r.actorRole}</td>
               <td>{r.action}</td>
               <td>{r.targetType ? `${r.targetType} ${r.targetId ?? ""}` : ""}</td>
