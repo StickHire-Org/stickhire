@@ -989,6 +989,16 @@ export const rateLimits = pgTable(
   (t) => [primaryKey({ columns: [t.bucket, t.keyHash, t.windowStart] }), index("rate_limits_window_idx").on(t.windowStart)],
 );
 
+/**
+ * Operations alerts (ADR 013): one row per alert kind, holding only its
+ * state. No candidate or agency data. A null firing_since means all clear.
+ */
+export const opsAlerts = pgTable("ops_alerts", {
+  kind: varchar("kind", { length: 40 }).primaryKey(),
+  firingSince: timestamp("firing_since", { withTimezone: true }),
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
+});
+
 // ---------------------------------------------------------------------------
 // Audit log
 // ---------------------------------------------------------------------------
