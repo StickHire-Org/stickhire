@@ -4,6 +4,7 @@ import type { Db } from "@/db/client";
 import { assessments, assessmentSessions, codeRuns, taskTemplateVersions, telemetryEvents } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { afterSessionEnded, DEADLINE_GRACE_SECONDS } from "@/lib/candidate-session";
+import { storeSessionFeatures } from "@/lib/scoring/store";
 import { runInSandbox, type SandboxInput, type SandboxResult } from "@/lib/sandbox/runner";
 
 /**
@@ -70,6 +71,13 @@ export async function processNextRun(database: Db, runner: Runner = (i) => runIn
         { ...base, eventType: "RUN", runStatus: result.status, durationMs: result.durationMs },
         { ...base, eventType: "TEST_RESULT", passCount: result.passCount, failCount: result.failCount },
       ]);
+    } else {
+      // The hidden tests have finished: work out the session's scoring features and flags.
+      await storeSessionFeatures(tx, run.run.sessionId, job.agency_id, {
+        status: result.status,
+        passed: result.passCount,
+        failed: result.failCount,
+      });
     }
   });
   return true;

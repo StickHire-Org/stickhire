@@ -12,19 +12,7 @@ export function keyCategory(key: string): string {
   return key === "Backspace" || key === "Delete" ? "delete" : key === "Enter" ? "enter" : "other";
 }
 
-/** Splits an assistant reply into text and fenced code blocks, so code can be inserted. */
-export function splitReply(reply: string): { kind: "text" | "code"; content: string }[] {
-  const parts: { kind: "text" | "code"; content: string }[] = [];
-  const re = /```[a-z]*\n([\s\S]*?)```/g;
-  let last = 0;
-  for (let m = re.exec(reply); m; m = re.exec(reply)) {
-    if (m.index > last) parts.push({ kind: "text", content: reply.slice(last, m.index) });
-    parts.push({ kind: "code", content: m[1] ?? "" });
-    last = m.index + m[0].length;
-  }
-  if (last < reply.length) parts.push({ kind: "text", content: reply.slice(last) });
-  return parts;
-}
+export { splitReply } from "@/lib/assistant/split-reply";
 
 /** Remaining time as m:ss. */
 export function formatRemaining(ms: number): string {

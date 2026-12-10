@@ -65,7 +65,7 @@ describe("candidate links", () => {
     const [s] = await ownerDb.select().from(assessmentSessions).where(eq(assessmentSessions.sessionId, started.sessionId));
     expect(s?.deadlineAt?.toISOString()).toBe("2026-03-01T10:45:00.000Z");
     const files = await ownerDb.select().from(workFiles).where(eq(workFiles.sessionId, started.sessionId));
-    expect(Object.fromEntries(files.map((f) => [f.file, f.content]))).toEqual({ solution: "STARTER", tests: "TESTS" });
+    expect(Object.fromEntries(files.map((f) => [f.file, f.content]))).toEqual({ solution: "STARTER", tests: "TESTS", notes: "" });
   });
 
   it("records the notice version and acknowledgement on the session", async () => {

@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withAgency } from "@/db/agency-scope";
-import { assessmentSessions, assistantMessages, codeRuns, telemetryEvents, workFiles } from "@/db/schema";
+import { assessmentSessions, assistantMessages, codeRuns, sessionFeatures, telemetryEvents, workFiles } from "@/db/schema";
 import { inviteCandidate } from "@/lib/assessments";
 import { startCandidateSession, viewCandidateLink } from "@/lib/candidate-links";
 import { NOTICE_VERSION } from "@/lib/candidate-notice";
@@ -71,7 +71,7 @@ describe("candidate session", () => {
       await saveWork(appDb, token, secret, { solution: "v1", tests: "t1" });
       await saveWork(appDb, token, secret, { solution: "v2", tests: "t2" });
       const files = await ownerDb.select().from(workFiles).where(eq(workFiles.sessionId, sessionId));
-      expect(Object.fromEntries(files.map((f) => [f.file, f.content]))).toEqual({ solution: "v2", tests: "t2" });
+      expect(Object.fromEntries(files.map((f) => [f.file, f.content]))).toEqual({ solution: "v2", tests: "t2", notes: "" });
       await expect(saveWork(appDb, token, secret, { solution: "x".repeat(50_001), tests: "" })).rejects.toMatchObject({ kind: "invalid" });
     });
   });
@@ -299,7 +299,7 @@ describe("candidate session", () => {
   });
 
   describe("retention", () => {
-    it("deletes telemetry 90 days after the end, and work after the agency's setting, and audits it", async () => {
+    it("deletes telemetry 90 days after the end, and work (including notes) after the agency's setting, and audits it", async () => {
       const c = await makeAgency();
       const { assessmentId } = await makeAssessment(c.agency.id, c.admin.id);
       const { token } = await inviteCandidate(appDb, c.recruiter, { assessmentId });
@@ -308,7 +308,7 @@ describe("candidate session", () => {
       const { sessionId, resumeSecret } = started;
       await recordTelemetry(appDb, token, resumeSecret, { events: [{ type: "FOCUS", t: Date.parse("2026-01-01T10:05:00Z"), state: "hidden" }] }, new Date("2026-01-01T10:05:00Z"));
       await askAssistant(appDb, token, resumeSecret, { message: "hi" }, undefined, new Date("2026-01-01T10:06:00Z"));
-      await submitSession(appDb, token, resumeSecret, { solution: "s", tests: "t" }, new Date("2026-01-01T10:10:00Z"));
+      await submitSession(appDb, token, resumeSecret, { solution: "s", tests: "t", notes: "n" }, new Date("2026-01-01T10:10:00Z"));
       // The agency keeps work for 30 days.
       await ownerDb.execute(sql`update agencies set work_retention_days = 30 where id = ${c.agency.id}`);
 
@@ -320,20 +320,22 @@ describe("candidate session", () => {
 
       // Day 29: nothing deleted.
       await purgeExpiredData(appDb, new Date("2026-01-30T10:00:00Z"));
-      expect(await count()).toEqual({ telemetry: 3, work: 2, messages: 2 });
+      expect(await count()).toEqual({ telemetry: 3, work: 3, messages: 2 });
       // Day 31: work deleted, telemetry kept.
       await purgeExpiredData(appDb, new Date("2026-02-01T10:11:00Z"));
       expect(await count()).toEqual({ telemetry: 3, work: 0, messages: 0 });
       // Day 91: telemetry deleted too.
       await purgeExpiredData(appDb, new Date("2026-04-02T10:11:00Z"));
       expect(await count()).toEqual({ telemetry: 0, work: 0, messages: 0 });
+      // Session features and scores are kept for the life of the agency record.
+      expect(await ownerDb.select().from(sessionFeatures).where(eq(sessionFeatures.sessionId, sessionId))).toHaveLength(1);
 
       const audit = await asAgency<{ metadata: Record<string, number> }>(
         c.agency.id,
         sql`select metadata from audit_log where action = 'retention.purged' order by id`,
       );
       expect(audit.map((r) => r.metadata)).toEqual([
-        { telemetryDeleted: 0, workDeleted: 4 },
+        { telemetryDeleted: 0, workDeleted: 5 },
         { telemetryDeleted: 3, workDeleted: 0 },
       ]);
     });

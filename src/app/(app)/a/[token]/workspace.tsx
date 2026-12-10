@@ -14,7 +14,7 @@ export interface WorkspaceProps {
   instructions: string;
   assistantEnabled: boolean;
   timingSignalsEnabled: boolean;
-  files: { solution: string; tests: string };
+  files: { solution: string; tests: string; notes: string };
   messages: { sender: string; content: string }[];
   lastRun: RunView | null;
 }
@@ -37,6 +37,7 @@ export function Workspace(props: WorkspaceProps) {
 
   const [solution, setSolution] = useState(props.files.solution);
   const [tests, setTests] = useState(props.files.tests);
+  const [notes, setNotes] = useState(props.files.notes);
   const [messages, setMessages] = useState(props.messages);
   const [run, setRun] = useState<RunView | null>(props.lastRun);
   const [running, setRunning] = useState(false);
@@ -49,8 +50,8 @@ export function Workspace(props: WorkspaceProps) {
   const dirty = useRef(false);
   const submitted = useRef(false);
   const solutionRef = useRef<HTMLTextAreaElement>(null);
-  const files = useRef({ solution, tests });
-  files.current = { solution, tests };
+  const files = useRef({ solution, tests, notes });
+  files.current = { solution, tests, notes };
 
   /** Posts to the workspace API. A 409 means the session has ended: reload to show that. */
   const post = useCallback(
@@ -268,6 +269,29 @@ export function Workspace(props: WorkspaceProps) {
           </section>
         )}
       </div>
+
+      <section aria-labelledby="notes-heading">
+        <h2 id="notes-heading">Notes</h2>
+        <p id="notes-help">
+          Explain your approach and any trade-offs. The recruiter reads this with your code. Please do not include personal
+          details such as your name, email address or phone number.
+        </p>
+        <label htmlFor="notes" className="visually-hidden">
+          Notes
+        </label>
+        <textarea
+          id="notes"
+          data-area="notes"
+          aria-describedby="notes-help"
+          maxLength={10000}
+          placeholder="For example: what caused the bug, how you fixed it, and how your test checks it. Please leave out personal details (name, email, phone)."
+          value={notes}
+          onChange={(e) => {
+            setNotes(e.target.value);
+            dirty.current = true;
+          }}
+        />
+      </section>
 
       <section aria-labelledby="submit-heading">
         <h2 id="submit-heading">Finish</h2>

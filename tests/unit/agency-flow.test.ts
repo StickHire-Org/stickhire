@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { versionInput } from "@/lib/task-templates";
 import { buildNotice } from "@/lib/candidate-notice";
 import { linkStatus } from "@/lib/job-roles";
 
@@ -66,5 +67,19 @@ describe("link status", () => {
     expect(linkStatus({ revokedAt: null, startedAt: past, expiresAt: past }, null, now)).toBe("in_progress");
     expect(linkStatus({ revokedAt: null, startedAt: null, expiresAt: past }, null, now)).toBe("expired");
     expect(linkStatus({ revokedAt: null, startedAt: null, expiresAt: future }, null, now)).toBe("not_started");
+  });
+});
+
+describe("rubric markers", () => {
+  const base = { instructions: "Synthetic task.", rubric: [{ name: "Correctness", weight: 100, scoredBy: "hidden_tests" }] };
+
+  it("defaults a criterion to recruiter marking", () => {
+    const v = versionInput.parse({ ...base, rubric: [{ name: "Clarity", weight: 100 }] });
+    expect(v.rubric[0]!.scoredBy).toBe("recruiter");
+  });
+
+  it("needs hidden tests when a criterion is marked by them", () => {
+    expect(versionInput.safeParse(base).success).toBe(false);
+    expect(versionInput.safeParse({ ...base, hiddenTests: "test" }).success).toBe(true);
   });
 });

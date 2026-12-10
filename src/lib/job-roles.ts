@@ -102,6 +102,8 @@ export interface CandidateLinkRow {
   linkId: string;
   candidateRef: string;
   status: LinkStatus;
+  /** Set once the candidate has started; the report is at /candidates/{sessionId}. */
+  sessionId: string | null;
   createdAt: Date;
   expiresAt: Date;
   timingSignalsEnabled: boolean;
@@ -153,6 +155,7 @@ export async function getJobRole(database: Db, actor: CurrentUser, jobRoleId: st
         startedAt: assessmentLinks.startedAt,
         revokedAt: assessmentLinks.revokedAt,
         timingSignalsEnabled: assessmentLinks.timingSignalsEnabled,
+        sessionId: assessmentLinks.sessionId,
         sessionEndedAt: assessmentSessions.endedAt,
       })
       .from(assessmentLinks)
@@ -179,6 +182,7 @@ export async function getJobRole(database: Db, actor: CurrentUser, jobRoleId: st
           linkId: l.linkId,
           candidateRef: l.candidateRef,
           status: linkStatus(l, l.sessionEndedAt, now),
+          sessionId: l.sessionId,
           createdAt: l.createdAt,
           expiresAt: l.expiresAt,
           timingSignalsEnabled: l.timingSignalsEnabled,

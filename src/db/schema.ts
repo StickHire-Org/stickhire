@@ -65,9 +65,20 @@ export const ASSISTANT_ACTIONS = ["prompt", "reply", "insert"] as const;
 export const FOCUS_STATES = ["hidden", "visible"] as const;
 
 export const SESSION_END_REASONS = ["submitted", "time_expired"] as const;
-export const WORK_FILES = ["solution", "tests"] as const;
+// "notes" (Phase 4) is the candidate's written explanation. It is work
+// product, kept for the agency's work retention period like the code.
+export const WORK_FILES = ["solution", "tests", "notes"] as const;
 export const CODE_RUN_KINDS = ["candidate", "submission"] as const;
 export const CODE_RUN_STATUSES = ["queued", "running", ...RUN_STATUSES] as const;
+
+/** Integrity rules (Phase 4, ADR 008). A flag asks a person to look; it never changes a score. */
+export const FLAG_RULES = ["paste_ratio", "typing_rhythm"] as const;
+export type FlagRule = (typeof FLAG_RULES)[number];
+/** A reviewer's decision on a flag. */
+export const FLAG_DECISIONS = ["no_concern", "follow_up"] as const;
+export type FlagDecision = (typeof FLAG_DECISIONS)[number];
+/** Recruiter marks for a rubric criterion: 0 (not shown) to 4 (fully shown). */
+export const MAX_MARK = 4;
 
 export const OUTCOME_CHECKPOINTS = ["DAY30", "WINDOW_END"] as const;
 export const OUTCOME_RESULTS = ["STAYED", "LEFT", "REBATE"] as const;
@@ -220,11 +231,20 @@ export const taskTemplates = pgTable(
   ],
 );
 
+/**
+ * Who marks a rubric criterion: the hidden tests (the share that passed)
+ * or a recruiter (0 to 4). Added in Phase 4; criteria saved before then
+ * have no value and are marked by a recruiter.
+ */
+export const SCORED_BY = ["hidden_tests", "recruiter"] as const;
+export type ScoredBy = (typeof SCORED_BY)[number];
+
 /** One scoring criterion. Weights across a rubric add up to 100. */
 export interface RubricCriterion {
   name: string;
   description: string;
   weight: number;
+  scoredBy?: ScoredBy;
 }
 
 /**
@@ -518,6 +538,109 @@ export const codeRuns = pgTable(
     check("code_runs_kind_valid", oneOf("kind", CODE_RUN_KINDS)),
     check("code_runs_status_valid", oneOf("status", CODE_RUN_STATUSES)),
     index("code_runs_session_idx").on(t.sessionId, t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Scoring and integrity (Phase 4, ADR 008)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the scoring rules measured for one session, worked out once when
+ * the session's hidden tests finish (src/lib/scoring). Stored because the
+ * raw telemetry it comes from is deleted after 90 days. Kept for the life
+ * of the agency record, per the compliance framework's "session features
+ * and scores" row. Numbers and counts only: no code or text.
+ */
+export const sessionFeatures = pgTable(
+  "session_features",
+  {
+    sessionId: uuid("session_id").primaryKey(),
+    agencyId: uuid("agency_id").notNull(),
+    rulesVersion: varchar("rules_version", { length: 20 }).notNull(),
+    features: jsonb("features").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [sessionFk("session_features_session_fk", t)],
+);
+
+/**
+ * A rule asking a person to look at something. Written by the worker
+ * only. A flag never changes a score and never decides anything.
+ */
+export const integrityFlags = pgTable(
+  "integrity_flags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    rule: varchar("rule", { length: 20 }).notNull(),
+    rulesVersion: varchar("rules_version", { length: 20 }).notNull(),
+    // The numbers behind the flag, shown to the reviewer.
+    evidence: jsonb("evidence").$type<Record<string, number>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    sessionFk("integrity_flags_session_fk", t),
+    check("integrity_flags_rule_valid", oneOf("rule", FLAG_RULES)),
+    unique("integrity_flags_session_rule_key").on(t.sessionId, t.rule, t.rulesVersion),
+    unique("integrity_flags_id_agency_key").on(t.id, t.agencyId),
+    index("integrity_flags_agency_idx").on(t.agencyId),
+  ],
+);
+
+/**
+ * A person's decision on a flag. Append-only: changing a decision adds a
+ * new row, and the latest row is the current decision.
+ */
+export const flagReviews = pgTable(
+  "flag_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    flagId: uuid("flag_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    decision: varchar("decision", { length: 12 }).notNull(),
+    note: varchar("note", { length: 500 }).notNull().default(""),
+    reviewedBy: uuid("reviewed_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "flag_reviews_flag_fk",
+      columns: [t.flagId, t.agencyId],
+      foreignColumns: [integrityFlags.id, integrityFlags.agencyId],
+    }).onDelete("cascade"),
+    check("flag_reviews_decision_valid", oneOf("decision", FLAG_DECISIONS)),
+    index("flag_reviews_flag_idx").on(t.flagId, t.createdAt),
+  ],
+);
+
+/**
+ * A recruiter's mark for one rubric criterion. Append-only: re-marking
+ * adds a row, and the latest row per criterion counts. The criterion is
+ * stored by position and name, from the template version's rubric.
+ */
+export const rubricMarks = pgTable(
+  "rubric_marks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    criterionIndex: integer("criterion_index").notNull(),
+    criterionName: varchar("criterion_name", { length: 100 }).notNull(),
+    mark: integer("mark").notNull(),
+    markedBy: uuid("marked_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    sessionFk("rubric_marks_session_fk", t),
+    check("rubric_marks_mark_range", sql`mark BETWEEN 0 AND 4`),
+    check("rubric_marks_criterion_range", sql`criterion_index BETWEEN 0 AND 9`),
+    index("rubric_marks_session_idx").on(t.sessionId, t.createdAt),
   ],
 );
 

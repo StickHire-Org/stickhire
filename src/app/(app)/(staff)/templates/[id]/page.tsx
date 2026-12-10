@@ -65,6 +65,7 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
                 <th scope="col">Criterion</th>
                 <th scope="col">What it looks for</th>
                 <th scope="col">Weight</th>
+                <th scope="col">Marked by</th>
               </tr>
             </thead>
             <tbody>
@@ -73,6 +74,7 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
                   <td>{c.name}</td>
                   <td>{c.description}</td>
                   <td>{c.weight}</td>
+                  <td>{c.scoredBy === "hidden_tests" ? "Hidden tests" : "Recruiter (0 to 4)"}</td>
                 </tr>
               ))}
             </tbody>

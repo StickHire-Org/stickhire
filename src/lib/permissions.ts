@@ -6,8 +6,9 @@ import type { UserRole } from "@/db/schema";
  *
  * - agency_admin: manages the agency's team and can read its audit log,
  *   and can do everything a recruiter can.
- * - recruiter: works with candidates and reviews integrity flags. Flag
- *   decisions are recorded under the recruiter's own user ID.
+ * - recruiter: works with candidates, reads their reports, marks the
+ *   rubric criteria a person marks, and reviews integrity flags. Marks and
+ *   flag decisions are recorded under the recruiter's own user ID.
  * - stickhire_staff: StickHire employees. No default access to any
  *   agency's data.
  *
@@ -24,6 +25,8 @@ export const PERMISSIONS = {
   "templates.manage": ["agency_admin", "recruiter"],
   "candidates.invite": ["agency_admin", "recruiter"],
   "flags.review": ["agency_admin", "recruiter"],
+  "reports.view": ["agency_admin", "recruiter"],
+  "work.mark": ["agency_admin", "recruiter"],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

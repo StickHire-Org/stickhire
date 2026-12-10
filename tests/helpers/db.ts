@@ -5,6 +5,7 @@ import {
   assessments,
   assessmentSessions,
   jobRoles,
+  type RubricCriterion,
   taskTemplates,
   taskTemplateVersions,
   users,
@@ -61,6 +62,7 @@ export interface TaskOptions {
   starterCode?: string;
   starterTests?: string;
   hiddenTests?: string;
+  rubric?: RubricCriterion[];
 }
 
 /** A job role, a one-version template and an open assessment, written by the owner. */
