@@ -21,8 +21,11 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           {can(user.role, "flags.review") && <Link href="/review">Flags to review</Link>}
           {can(user.role, "outcomes.record") && <Link href="/outcomes">Outcomes</Link>}
           {can(user.role, "outcomes.reports_given_all") && <Link href="/reports-given">Reports given</Link>}
+          {can(user.role, "pooling.report") && <Link href="/pooling">Pooled report</Link>}
+          {can(user.role, "erasure.overview") && <Link href="/erasure-requests">Erasure requests</Link>}
           {can(user.role, "team.view") && <Link href="/team">Team</Link>}
           {can(user.role, "settings.manage") && <Link href="/settings">Settings</Link>}
+          {can(user.role, "erasure.request") && <Link href="/erasure">Erasure</Link>}
           {can(user.role, "audit.view") && <Link href="/audit">Audit log</Link>}
         </nav>
         <form action={signOutAction}>

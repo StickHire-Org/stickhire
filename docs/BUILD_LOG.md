@@ -2,6 +2,58 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Phase 6, pooling and protection
+
+**Built**
+- **Pooled calibration records.** They are pseudonymous, not anonymous, and no page or notice says anonymous (a test checks every page). Each record holds:
+  - the work score band and the AI score band (bands only, never the score)
+  - the outcome and reason category
+  - the rules version
+  - a keyed agency code: HMAC-SHA256 of the agency ID under `POOLING_KEY`
+
+  Records have random IDs and no timestamps, and are inserted shuffled. There is no session, candidate, agency, template or date field.
+- **The key** lives only in the app's environment: not in the database or the repo, and never logged. The CTO holds the backup (ADR 010). A test searches every table and the console output for the key and finds nothing.
+- **The copy** runs daily, 30 days after a placement's final outcome is first recorded, in one transaction across agencies. An erasure request made first stops the copy, enforced by row locks and a re-check. Placements get a `copied` flag with no date.
+- **Access.** The app role can insert pooled records but not read, change or delete them (tested). The only way out is a database function that returns per-band counts.
+- **Pooled report** for StickHire staff only (`/pooling`). It shows the stay rate by band with 95% Wilson intervals, and "left for another offer" separately. Agencies get access only after a data protection review.
+- **Thresholds,** all in one append-only settings table: every change is recorded with who and why, and audited. Below any threshold the report shows nothing, or "too few to say" for that band, never a rate:
+  - at least 5 agencies and 30 placements in the pool
+  - at least 5 placements per band
+  - only agencies with at least 70% "reports given"
+  - no agency more than 40% of a band
+
+  The database refuses anything looser than these values.
+- **Erasure.** An agency admin raises a request with the candidate reference (`/erasure`). An hourly job deletes every record type for that reference: links, sessions, telemetry, work, assistant messages, code runs, features, flags, flag reviews, marks, placements, corrections, outcome emails and outcomes. The promise is "within 30 days".
+  - Audit entries are kept but re-pointed at the request.
+  - The request then keeps only its ID, dates and result.
+  - Staff see IDs and dates only (`/erasure-requests`).
+  - A test checks that nothing anywhere links back.
+- **Retention.**
+  - **Assessments.** A new agency setting, "keep assessments and scores", defaults to 24 months (minimum 12, maximum 60). It never deletes a session that still has a placement, and placements wait to be copied while pooling is on.
+  - **Unstarted links** are deleted 90 days after they expire.
+  - **Audit log:** 24 months. It is deletable only by the retention function, and the app still can't change it.
+  - **Audit metadata** no longer copies rubric marks or flag decisions; existing copies were removed.
+- **Candidate notice draft-3.** It covers the pooled copy (and that it can't be found or erased once made), assessment retention, the audit log, erasure within 30 days and what is erased, and backups (up to 35 days, planned). It is still a draft.
+- **Pooling terms** for agencies: [docs/pooling-terms-draft.md](pooling-terms-draft.md), a draft.
+- **Source documents.** The technical design's pilot terms said "consents to pooled anonymised use". They now say pseudonymous. The compliance framework notes that StickHire's pooled records are pseudonymous.
+- **Feature flag.** `POOLING_ENABLED` (off by default) gates the copy and the report.
+- **Scripts.** `pnpm erasure:run` runs the erasure job by hand.
+- [ADR 010](adr/010-pooling-and-protection.md) records the design.
+
+**Why**
+- **Keyed code.** It keeps agencies apart (for the 40% rule and the reports-given filter) without naming them. A plain hash could be reversed by hashing every agency ID.
+- **The 30-day wait** lets corrections settle and gives erasure requests a chance to stop the copy.
+- **Staff only** until a data protection review.
+- **The 12-month minimum** covers the longest rebate window. The placement guard covers late hires.
+
+**Not done**
+- **No backups exist yet.** The 35 days in the notice is the planned setting, to confirm at deployment.
+- **The key's backup location** must be recorded in the operations runbook before pooling is switched on in production.
+- **Database owner access.** Someone with it can still link a copy batch to its placements through Postgres system columns, or by recomputing bands while sessions exist. Small batches make this easier. Documented in ADR 010, not addressed.
+- **The reports-given threshold** is applied in the app (only the app holds the key). The database function applies the rest.
+- **Agency deletion** is not built. Flag review notes are still free text, now deleted with the session.
+- The notice and the pooling terms are drafts for a data protection specialist. The lawful basis for the pooled set is to be confirmed.
+
 ## 2026-12-10: Phase 5, outcome loop
 
 **Built**

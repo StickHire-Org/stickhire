@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionForm, type ActionResult } from "@/components/action-form";
 import { db } from "@/db/client";
+import { MAX_ASSESSMENT_RETENTION_MONTHS, MIN_ASSESSMENT_RETENTION_MONTHS } from "@/db/schema";
 import { getAgencySettings, updateAgencySettings } from "@/lib/agency-settings";
 import { requireUser } from "@/lib/session";
 import { runAction } from "../run-action";
@@ -14,6 +15,7 @@ async function saveSettings(_prev: ActionResult, formData: FormData): Promise<Ac
       workRetentionDays: formData.get("workRetentionDays"),
       rebateWindowDays: formData.get("rebateWindowDays"),
       day30Prompts: formData.get("day30Prompts") === "on",
+      assessmentRetentionMonths: formData.get("assessmentRetentionMonths"),
     });
     revalidatePath("/settings");
     return {};
@@ -50,6 +52,22 @@ export default async function SettingsPage() {
           max={365}
           required
           defaultValue={settings.workRetentionDays}
+        />
+        <label htmlFor="assessmentRetentionMonths">Keep assessments and scores for (months)</label>
+        <p id="assessment-retention-help">
+          Counted from the end of each assessment. Covers the assessment record, scores, integrity flags and their reviews,
+          and rubric marks. At least {MIN_ASSESSMENT_RETENTION_MONTHS} months. An assessment is never deleted while its
+          placement record is still kept.
+        </p>
+        <input
+          id="assessmentRetentionMonths"
+          name="assessmentRetentionMonths"
+          type="number"
+          min={MIN_ASSESSMENT_RETENTION_MONTHS}
+          max={MAX_ASSESSMENT_RETENTION_MONTHS}
+          required
+          defaultValue={settings.assessmentRetentionMonths}
+          aria-describedby="assessment-retention-help"
         />
         <label htmlFor="rebateWindowDays">Rebate window (days)</label>
         <p id="window-help">

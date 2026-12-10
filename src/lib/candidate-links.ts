@@ -146,6 +146,7 @@ async function loadLink(tx: Tx, linkId: string, forUpdate: boolean) {
         name: agencies.name,
         privacyContactEmail: agencies.privacyContactEmail,
         workRetentionDays: agencies.workRetentionDays,
+        assessmentRetentionMonths: agencies.assessmentRetentionMonths,
       },
     })
     .from(assessmentLinks)
@@ -215,6 +216,7 @@ export async function viewCandidateLink(
           agencyName: row.agency.name,
           privacyContactEmail: row.agency.privacyContactEmail,
           workRetentionDays: row.agency.workRetentionDays,
+          assessmentRetentionMonths: row.agency.assessmentRetentionMonths,
           roleTitle: row.roleTitle,
           timeLimitMinutes: row.task.timeLimitMinutes,
           assistantEnabled: row.task.assistantEnabled,

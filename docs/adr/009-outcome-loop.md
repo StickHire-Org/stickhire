@@ -135,6 +135,14 @@ The notice now says:
 
 ### Where these don't fit together (to decide before any pilot)
 
+> **Update (Phase 6):** [ADR 010](010-pooling-and-protection.md) resolves 1, 2, 4 and 5:
+> - an agency setting for assessments and scores (default 24 months, minimum 12)
+> - deletion of sessions and links
+> - a 24-month audit log
+> - an erasure process
+>
+> On 3: flag notes are still free text, but they are now deleted with the session. The table above describes Phase 5.
+
 1. **Scores have no agency setting.** The framework says session features and scores follow an agency setting. They are currently kept for the life of the agency record, with no setting. The notice says the same, so it is consistent, but it doesn't match the framework.
 2. **Sessions and links are never deleted.** A candidate reference lives forever, even after everything about the candidate has gone.
 3. **Reviewers' notes on flags are free text,** kept for the life of the agency record.

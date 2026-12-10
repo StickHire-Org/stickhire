@@ -7,6 +7,7 @@ const facts = {
   agencyName: "Synthetic Agency",
   privacyContactEmail: "privacy@agency.example",
   workRetentionDays: 60,
+  assessmentRetentionMonths: 18,
   roleTitle: "Backend Engineer",
   timeLimitMinutes: 30,
   assistantEnabled: true,
@@ -36,18 +37,36 @@ describe("candidate notice", () => {
     expect(t).toContain("privacy@agency.example");
   });
 
-  it("covers placement records, says who decides, and does not claim the records are anonymous", () => {
+  it("covers placement records, says who decides, and never says anonymous", () => {
     const t = text();
     expect(t).toContain("decides who to hire, not StickHire");
     expect(t).toContain("records your start date");
-    expect(t).toContain("in a form that does not show your name");
     expect(t).toContain("deleted 12 months after the rebate window ends");
-    expect(t).not.toMatch(/anonymi|names and agency details removed/);
+    expect(t).not.toMatch(/anonym|names and agency details removed/i);
+  });
+
+  it("explains pooled copies: bands only, pseudonymous, staff only, and that they cannot be found or erased", () => {
+    const t = text();
+    expect(t).toContain("pseudonymous");
+    expect(t).toMatch(/band your scores fell in/);
+    expect(t).toMatch(/no name, reference number or dates/);
+    expect(t).toMatch(/Only StickHire staff see the results/);
+    expect(t).toMatch(/cannot be found again or deleted/);
+    expect(t).toMatch(/before the copy is made, no copy is made/);
+  });
+
+  it("states erasure within 30 days, what is erased, the audit log and backups", () => {
+    const t = text();
+    expect(t).toContain("deleted within 30 days");
+    expect(t).toMatch(/assessment, work, timing signals, scores, flags, marks, placement and outcome records/);
+    expect(t).toContain("deleted after 24 months");
+    expect(t).toMatch(/backups for up to 35 days/);
   });
 
   it("states the retention periods, including the agency's own setting", () => {
     expect(text()).toContain("deleted 90 days after the assessment ends");
     expect(text()).toContain("deleted 60 days after the assessment ends");
+    expect(text()).toContain("deleted 18 months after the assessment ends");
   });
 
   it("says flags never reject automatically, and offers adjustments, human review and the ICO", () => {

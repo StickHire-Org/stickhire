@@ -270,7 +270,9 @@ export async function markCriterion(database: Db, actor: CurrentUser, sessionId:
       action: "rubric.marked",
       targetType: "assessment_session",
       targetId: sessionId,
-      metadata: { criterionIndex, mark },
+      // The criterion only, not the mark: the audit log is kept for 24
+      // months, which can outlive the marks themselves (ADR 010).
+      metadata: { criterionIndex },
     });
   });
 }
@@ -295,7 +297,7 @@ export async function reviewFlag(database: Db, actor: CurrentUser, flagId: strin
       action: "flag.reviewed",
       targetType: "integrity_flag",
       targetId: flagId,
-      metadata: { decision },
+      // No decision here, for the same reason as marks above.
     });
     return { sessionId: flag.sessionId };
   });
@@ -417,4 +419,38 @@ export async function getRoleReport(database: Db, actor: CurrentUser, jobRoleId:
     });
     return { id: role.id, title: role.title, rows };
   });
+}
+
+export interface SessionScores {
+  rulesVersion: string | null;
+  work: WorkScore;
+  ai: AiScore | null;
+}
+
+/**
+ * The current scores for some sessions, worked out the same way as the
+ * reports. Runs under the caller's agency context, so it sees only that
+ * agency's sessions. Used when copying placements into the pool.
+ */
+export async function scoresForSessions(tx: Tx, sessionIds: string[]): Promise<Map<string, SessionScores>> {
+  const result = new Map<string, SessionScores>();
+  if (sessionIds.length === 0) return result;
+  const sessions = await tx
+    .select({ sessionId: assessmentSessions.sessionId, rubric: taskTemplateVersions.rubric })
+    .from(assessmentSessions)
+    .innerJoin(assessments, eq(assessments.id, assessmentSessions.assessmentId))
+    .innerJoin(taskTemplateVersions, eq(taskTemplateVersions.id, assessments.templateVersionId))
+    .where(inArray(assessmentSessions.sessionId, sessionIds));
+  const stored = await tx.select().from(sessionFeatures).where(inArray(sessionFeatures.sessionId, sessionIds));
+  const marks = await loadMarks(tx, sessionIds);
+  for (const { sessionId, rubric } of sessions) {
+    const row = stored.find((f) => f.sessionId === sessionId);
+    const features = (row?.features as SessionFeatures | undefined) ?? null;
+    result.set(sessionId, {
+      rulesVersion: row?.rulesVersion ?? null,
+      work: workScore(rubric as RubricCriterion[], features?.hiddenTests ?? null, latestMarks(marks.filter((m) => m.sessionId === sessionId))),
+      ai: features ? aiCollaborationScore(features.assistant) : null,
+    });
+  }
+  return result;
 }

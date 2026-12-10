@@ -85,6 +85,20 @@
       "when": 1796869753802,
       "tag": "0011_placement_corrections_security",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796870998062,
+      "tag": "0012_pooling_protection",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796871002768,
+      "tag": "0013_pooling_protection_security",
+      "breakpoints": true
     }
   ]
 }
