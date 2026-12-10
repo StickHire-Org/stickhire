@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/components/action-form";
 import { db } from "@/db/client";
-import { recordOutcome, recordPlacement } from "@/lib/outcomes";
+import { correctStartDate, recordOutcome, recordPlacement } from "@/lib/outcomes";
 import { requireUser } from "@/lib/session";
 import { runAction } from "../run-action";
 
@@ -27,6 +27,15 @@ export async function recordOutcomeAction(placementId: string, _prev: ActionResu
       result: optional(formData, "result"),
       reason: optional(formData, "reason"),
     });
+    revalidatePath("/outcomes");
+    revalidatePath("/candidates/[sessionId]", "page");
+  });
+}
+
+export async function correctStartDateAction(placementId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const actor = await requireUser("outcomes.record");
+  return runAction(async () => {
+    await correctStartDate(db(), actor, placementId, { startDate: text(formData, "startDate") });
     revalidatePath("/outcomes");
     revalidatePath("/candidates/[sessionId]", "page");
   });

@@ -20,13 +20,23 @@ One entry per phase: date, what was built, why, and what is not done.
 - Buttons instead of one-click links, because mail scanners open links on their own.
 - The response rate is watched because agencies may skip reporting failures.
 
-**Awaiting confirmation (nothing built yet)**
-- **Retention of outcomes.** Proposed: delete placements, outcomes and sent-email records 12 months after the window ends, in the daily retention job. De-identified calibration records (Phase 6) follow the framework's own rule.
-- **Candidate notice.** It says the agency "records whether the placement lasted". It does not mention the start date, the reason category, or how long these records are kept. Proposed wording: "If you are hired, the agency records your start date and, at the end of its rebate window (and possibly after 30 days), whether you are still in the role. If you have left, it also records a reason chosen from a short list, such as 'left for another offer'. These records are kept for 12 months after the rebate window ends. StickHire uses them, with names and agency details removed, to check how well scores line up with outcomes across agencies." This needs a new notice version.
+**Retention and notice (confirmed and built)**
+- Placements, their outcomes, sent emails and corrections are deleted 12 months after the window ends, by the daily retention job. The session and its scores are kept.
+- Audit entries for outcomes no longer copy the result or reason, so nothing about the outcome outlives that deletion.
+- **Candidate notice draft-2.** It covers the start date, outcomes and reasons, and their 12-month retention. It says the agency decides who to hire, not StickHire.
+- The records are pseudonymous (they carry the candidate reference), so the notice says "in a form that does not show your name", not "with names and agency details removed".
+- The notice is still a draft for a data protection specialist. Sessions that started earlier keep draft-1, which is recorded on each session.
+- **Start-date corrections.** A correction is a new record with an audit entry, and the placement row is never edited. The window moves with it, and a moved checkpoint is asked about again on its new date.
+- **Retention inventory.** ADR 009 lists every record linked to a candidate and its retention, and five places where these don't fit together.
 
 **Not done**
 - No calibration and no scores-against-outcomes view (Phase 6).
-- A wrong start date cannot be corrected in the app.
+- **Must decide before any pilot** (ADR 009, "Where these don't fit together"):
+  - scores have no agency retention setting
+  - sessions and links are never deleted
+  - flag notes are free text
+  - the audit log is kept forever and blocks deleting an agency
+  - there is no erasure process yet
 - No ATS integration. Every placement needs a finished assessment.
 
 ## 2026-12-10: Phase 4, scoring and integrity

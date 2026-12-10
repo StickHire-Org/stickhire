@@ -10,7 +10,7 @@ Phases 1 to 5 are built:
 - **Phase 2, agency flow:** job roles, versioned task templates with rubrics, assessments, candidate invites by single-use link, the candidate notice and agency settings.
 - **Phase 3, sandbox and telemetry:** the candidate workspace (code, tests, AI assistant, timer, submit), test runs in a locked-down Docker sandbox, browser telemetry (timing and counts only), deadlines and retention deletion.
 - **Phase 4, scoring and integrity:** rules-based work and AI-collaboration scores, integrity flags for human review, recruiter marking, a candidate notes box, and printable reports for agency staff (ADR 008).
-- **Phase 5, outcome loop:** recording placements, outcome emails at the end of the rebate window (and optionally day 30) with a link that records nothing until a button is pressed, outcome corrections, and "reports given" (ADR 009).
+- **Phase 5, outcome loop:** recording placements, outcome emails at the end of the rebate window (and optionally day 30) with a link that records nothing until a button is pressed, outcome and start-date corrections, deletion 12 months after the window ends, and "reports given" (ADR 009).
 
 See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 

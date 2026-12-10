@@ -71,6 +71,20 @@
       "when": 1796868915857,
       "tag": "0009_outcome_loop_security",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796869744612,
+      "tag": "0010_placement_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796869753802,
+      "tag": "0011_placement_corrections_security",
+      "breakpoints": true
     }
   ]
 }

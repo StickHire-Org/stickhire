@@ -4,7 +4,7 @@ import { OUTCOME_REASONS, OUTCOME_RESULTS } from "@/db/schema";
 import { formatDateTime, formatDay } from "@/lib/london";
 import { REASON_LABELS, RESULT_LABELS } from "@/lib/outcome-wording";
 import type { CheckpointView, PlacementView } from "@/lib/outcomes";
-import { recordOutcomeAction } from "./actions";
+import { correctStartDateAction, recordOutcomeAction } from "./actions";
 
 function current(c: CheckpointView, today: string): string {
   const latest = c.history[0];
@@ -26,6 +26,19 @@ export function PlacementCard({ p, today, canRecord }: { p: PlacementView; today
       <p>
         Started {formatDay(p.startDate)}. Rebate window {p.rebateWindowDays} days, ending {formatDay(p.windowEndDate)}.
       </p>
+      {p.corrections.length > 0 && (
+        <details>
+          <summary>Start date corrected ({p.corrections.length})</summary>
+          <ul>
+            {p.corrections.map((c, i) => (
+              <li key={i}>
+                {formatDateTime(c.at)}: set to {formatDay(c.startDate)} by {c.correctedBy}
+              </li>
+            ))}
+            <li>First recorded as {formatDay(p.recordedStartDate)}</li>
+          </ul>
+        </details>
+      )}
       <table>
         <thead>
           <tr>
@@ -93,6 +106,24 @@ export function PlacementCard({ p, today, canRecord }: { p: PlacementView; today
             <p>
               <button type="submit">Save outcome</button>
             </p>
+          </ActionForm>
+        </details>
+      )}
+      {canRecord && (
+        <details>
+          <summary>Correct the start date</summary>
+          <ActionForm
+            action={correctStartDateAction.bind(null, p.id)}
+            label={`Correct the start date for ${p.candidateRef}`}
+          >
+            <p>
+              The correction is kept as a new record; the original stays in the history. The {p.rebateWindowDays}-day
+              window moves with the start date, and any checkpoint whose date moves is asked about again on its new
+              date.
+            </p>
+            <label htmlFor={`start-${p.id}`}>Correct start date</label>
+            <input id={`start-${p.id}`} name="startDate" type="date" required defaultValue={p.startDate} />{" "}
+            <button type="submit">Save correction</button>
           </ActionForm>
         </details>
       )}

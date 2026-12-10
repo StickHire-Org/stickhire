@@ -1,12 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { placementOutcomes, placements, users } from "@/db/schema";
+import { outcomePrompts, placementCorrections, placementOutcomes, placements, sessionFeatures, users } from "@/db/schema";
+import { purgeExpiredData } from "@/jobs/handlers";
 import { updateAgencySettings } from "@/lib/agency-settings";
 import { inviteCandidate } from "@/lib/assessments";
 import { startCandidateSession } from "@/lib/candidate-links";
 import { NOTICE_VERSION } from "@/lib/candidate-notice";
 import { submitSession } from "@/lib/candidate-session";
 import {
+  correctStartDate,
   listPlacements,
   type OutcomeEmail,
   recordOutcome,
@@ -159,7 +161,7 @@ describe("outcome loop", () => {
         a.agency.id,
         sql`select metadata from audit_log where action = 'placement_outcome.recorded' and target_id = ${placement.id}`,
       );
-      expect(audit.map((r) => r.metadata.via)).toEqual(["email link"]);
+      expect(audit.map((r) => r.metadata)).toEqual([{ via: "email link", checkpoint: "WINDOW_END" }]);
     });
 
     it("refuses an expired link, an unknown link, and a left answer with no reason", async () => {
@@ -191,6 +193,60 @@ describe("outcome loop", () => {
       await expect(recordOutcome(appDb, a.recruiter, placement.id, { checkpoint: "WINDOW_END", result: "LEFT", reason: "bored" }, noon("2027-02-20"))).rejects.toThrow(/list/);
       // A person can leave before the window ends.
       await recordOutcome(appDb, a.recruiter, placement.id, { checkpoint: "WINDOW_END", result: "LEFT", reason: "left_for_other_offer" }, noon("2027-02-20"));
+    });
+  });
+
+  describe("correcting a start date", () => {
+    it("adds a correction, keeps the original, moves the window, audits it, and asks again on the new date", async () => {
+      const { placement, sessionId, candidateRef } = await placed("2027-01-11", noon("2027-01-05"));
+      expect(await send(noon("2027-04-11"), candidateRef)).toHaveLength(1); // window end, as first recorded
+
+      await correctStartDate(appDb, a.recruiter, placement.id, { startDate: "2027-01-25" }, noon("2027-04-12"));
+      const [row] = await ownerDb.select().from(placements).where(eq(placements.id, placement.id));
+      expect(row).toMatchObject({ startDate: "2027-01-11", windowEndDate: "2027-04-11" }); // never edited
+      const report = await getCandidateReport(appDb, a.recruiter, sessionId);
+      expect(report.placement).toMatchObject({ startDate: "2027-01-25", windowEndDate: "2027-04-25", recordedStartDate: "2027-01-11" });
+      expect(report.placement?.corrections).toHaveLength(1);
+
+      // The old link now asks too early: "stayed" waits for the new date.
+      expect(await send(noon("2027-04-24"), candidateRef)).toHaveLength(0);
+      const again = await send(noon("2027-04-25"), candidateRef);
+      expect(again).toHaveLength(1);
+      expect(again[0]!.text).toContain("25 January 2027");
+
+      const audit = await asAgency<{ metadata: unknown }>(
+        a.agency.id,
+        sql`select metadata from audit_log where action = 'placement.start_date_corrected' and target_id = ${placement.id}`,
+      );
+      expect(audit).toEqual([{ metadata: null }]);
+      await expect(correctStartDate(appDb, a.recruiter, placement.id, { startDate: "2027-01-25" }, noon("2027-04-26"))).rejects.toThrow(/already/);
+      await expect(correctStartDate(appDb, b.recruiter, placement.id, { startDate: "2027-01-20" }, noon("2027-04-26"))).rejects.toMatchObject({ kind: "not_found" });
+    });
+  });
+
+  describe("retention", () => {
+    it("deletes a placement, its outcomes, emails and corrections 12 months after the window ends, and keeps the session and scores", async () => {
+      const c = await makeAgency();
+      const { placement, sessionId, candidateRef } = await placed("2027-01-11", noon("2027-01-05"), c);
+      await send(noon("2027-04-11"), candidateRef);
+      await recordOutcome(appDb, c.recruiter, placement.id, { checkpoint: "WINDOW_END", result: "STAYED" }, noon("2027-04-11"));
+      await correctStartDate(appDb, c.recruiter, placement.id, { startDate: "2027-01-12" }, noon("2027-04-12")); // window ends 2027-04-12
+      const count = async () => ({
+        placements: (await ownerDb.select().from(placements).where(eq(placements.id, placement.id))).length,
+        outcomes: (await outcomesFor(placement.id)).length,
+        emails: (await ownerDb.select().from(outcomePrompts).where(eq(outcomePrompts.placementId, placement.id))).length,
+        corrections: (await ownerDb.select().from(placementCorrections).where(eq(placementCorrections.placementId, placement.id))).length,
+      });
+      expect(await count()).toEqual({ placements: 1, outcomes: 1, emails: 1, corrections: 1 });
+
+      // 12 April 2028 in London (BST): still kept. Uses the corrected window end.
+      await purgeExpiredData(appDb, new Date("2028-04-12T22:30:00Z"));
+      expect((await count()).placements).toBe(1);
+      // 13 April 2028 in London (00:30 BST): deleted, with everything that hangs off it.
+      const purged = await purgeExpiredData(appDb, new Date("2028-04-12T23:30:00Z"));
+      expect(await count()).toEqual({ placements: 0, outcomes: 0, emails: 0, corrections: 0 });
+      expect(purged.find((p) => p.agencyId === c.agency.id)?.placementsDeleted).toBe(1);
+      expect(await ownerDb.select().from(sessionFeatures).where(eq(sessionFeatures.sessionId, sessionId))).toHaveLength(1);
     });
   });
 

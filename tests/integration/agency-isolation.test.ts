@@ -6,6 +6,7 @@ import {
   assistantMessages,
   codeRuns,
   outcomePrompts,
+  placementCorrections,
   placementOutcomes,
   placements,
   telemetryEvents,
@@ -57,10 +58,18 @@ describe("agency isolation (row-level security)", () => {
         placementId: placement!.id,
         checkpoint: "WINDOW_END",
         kind: "first",
+        dueDate: "2026-04-05",
         recipientUserId: owner,
         tokenHash: Buffer.from(crypto.randomUUID()),
         sentAt: new Date(),
         expiresAt: new Date(),
+      });
+      await ownerDb.insert(placementCorrections).values({
+        agencyId: agency,
+        placementId: placement!.id,
+        startDate: "2026-01-06",
+        windowEndDate: "2026-04-06",
+        correctedBy: owner,
       });
       await ownerDb.insert(placementOutcomes).values({
         sessionId,
@@ -80,6 +89,8 @@ describe("agency isolation (row-level security)", () => {
     "placement_outcomes",
     "placements",
     "outcome_prompts",
+    "placement_corrections",
+    "placement_dates",
     "job_roles",
     "task_templates",
     "task_template_versions",

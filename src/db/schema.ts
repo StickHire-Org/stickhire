@@ -699,6 +699,35 @@ export const placements = pgTable(
 );
 
 /**
+ * A correction to a placement's start date. Placements are never edited:
+ * a correction is a new row, and the latest one is the start date in use.
+ * The window end moves with it; the window length stays as recorded.
+ */
+export const placementCorrections = pgTable(
+  "placement_corrections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    placementId: uuid("placement_id").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    windowEndDate: date("window_end_date", { mode: "string" }).notNull(),
+    correctedBy: uuid("corrected_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "placement_corrections_placement_fk",
+      columns: [t.placementId, t.agencyId],
+      foreignColumns: [placements.id, placements.agencyId],
+    }).onDelete("cascade"),
+    check("placement_corrections_window_range", sql`window_end_date - start_date BETWEEN 1 AND 365`),
+    index("placement_corrections_placement_idx").on(t.placementId, t.createdAt),
+  ],
+);
+
+/**
  * An outcome email that was sent. The email's link holds a token; only its
  * SHA-256 hash is stored. Opening the link shows buttons and records
  * nothing; pressing one records the outcome, once per checkpoint.
@@ -711,6 +740,8 @@ export const outcomePrompts = pgTable(
     placementId: uuid("placement_id").notNull(),
     checkpoint: varchar("checkpoint", { length: 10 }).notNull(),
     kind: varchar("kind", { length: 10 }).notNull(),
+    // The checkpoint's date when the email was sent.
+    dueDate: date("due_date", { mode: "string" }).notNull(),
     recipientUserId: uuid("recipient_user_id")
       .notNull()
       .references(() => users.id),
@@ -726,7 +757,9 @@ export const outcomePrompts = pgTable(
     }).onDelete("cascade"),
     check("outcome_prompts_checkpoint_valid", oneOf("checkpoint", OUTCOME_CHECKPOINTS)),
     check("outcome_prompts_kind_valid", oneOf("kind", PROMPT_KINDS)),
-    unique("outcome_prompts_once_key").on(t.placementId, t.checkpoint, t.kind),
+    // Once per checkpoint, kind and due date: if a start date is corrected,
+    // the checkpoint moves and is asked about again on its new date.
+    unique("outcome_prompts_once_key").on(t.placementId, t.checkpoint, t.kind, t.dueDate),
   ],
 );
 

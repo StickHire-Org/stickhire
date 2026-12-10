@@ -37,6 +37,7 @@ export type AuditAction =
   | "rubric.marked"
   | "flag.reviewed"
   | "placement.recorded"
+  | "placement.start_date_corrected"
   | "placement_outcome.recorded"
   | "outcome_prompt.sent"
   | "outcomes.viewed"

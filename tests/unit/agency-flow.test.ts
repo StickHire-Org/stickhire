@@ -36,6 +36,15 @@ describe("candidate notice", () => {
     expect(t).toContain("privacy@agency.example");
   });
 
+  it("covers placement records, says who decides, and does not claim the records are anonymous", () => {
+    const t = text();
+    expect(t).toContain("decides who to hire, not StickHire");
+    expect(t).toContain("records your start date");
+    expect(t).toContain("in a form that does not show your name");
+    expect(t).toContain("deleted 12 months after the rebate window ends");
+    expect(t).not.toMatch(/anonymi|names and agency details removed/);
+  });
+
   it("states the retention periods, including the agency's own setting", () => {
     expect(text()).toContain("deleted 90 days after the assessment ends");
     expect(text()).toContain("deleted 60 days after the assessment ends");
