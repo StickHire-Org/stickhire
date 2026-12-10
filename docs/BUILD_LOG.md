@@ -2,6 +2,79 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Phase 7, hardening
+
+**Built**
+- **Rate limits** in a Postgres table, on sign-in (per email and per IP), candidate links, the candidate workspace API (per link and per IP), the outcome email page and CSP reports.
+  - IPs are stored only as a keyed hash.
+  - Rows are deleted daily by the retention job.
+  - The client IP is read only from the trusted proxy header's last entry.
+- **Content Security Policy.** App pages get a fresh nonce per request with `strict-dynamic`, and no `unsafe-inline`. The static marketing pages get a fixed, looser policy.
+  - Reports go to `/api/csp-report`, logged with tokens masked.
+  - The policy is report-only until `CSP_MODE=enforce`.
+  - The end-to-end suite fails any test that triggers a violation. It passes in both modes (21 of 21 enforced), and a sanity test proves the detector catches a real violation.
+- **HSTS**, starting at 5 minutes, over HTTPS only.
+- **Sandbox.**
+  - gVisor (`runsc`) is required on a deployed server: the worker refuses to start without it. Local development and CI use plain Docker.
+  - Images are pinned by digest (`pnpm sandbox:pull`).
+  - Each agency may have at most 2 runs going at once (`MAX_RUNS_PER_AGENCY`). Claims are serialised with an advisory lock.
+- **Safe to repeat.**
+  - Stuck submission runs are requeued (up to 3 attempts), and a late result from a presumed-dead worker is dropped.
+  - A job every 5 minutes scores sessions whose scoring was missed.
+  - Integration tests run recovery concurrently and repeatedly: one score, one set of telemetry, and one outcome email.
+- **Erasure after a backup restore.**
+  - A keyed restore code (not the candidate reference) is kept for 40 days after each erasure, then deleted.
+  - `pnpm erasure:restore export` and `reapply` re-erase anyone a restore brings back. It is tested with a simulated restore, and is safe to run twice.
+  - The notice (draft-4) and the erasure page say backups keep deleted data for up to 35 days and that a restore re-applies deletions.
+- **Start-up checks.** With `DEPLOY_ENV` set, the app refuses to start without https, verified database TLS, SMTP TLS and the trusted IP header, or with relaxed rate limits. Messages name the setting, never its value.
+- **Logs** are JSON lines with emails, database row details and long tokens removed. `/api/health` answers without details.
+- **Dependencies.**
+  - `nodemailer` was upgraded to 10.6.6, above every patched version in its advisories. Sign-in emails were tested end to end after the upgrade.
+  - CI fails on high or critical advisories. An exception needs an advisory ID, a reason and an expiry within 90 days.
+- **Load test** (`pnpm load:test`, synthetic data only) reports latency per step, uptime, time to score and cost per session, AI included. Costs are computed only from prices supplied to the run.
+- [ADR 011](adr/011-deployment-and-hardening.md): the deployment settings (AWS London only, encrypted RDS with 35-day backups, TLS, least-privilege IAM, a separate sandbox host) and the hardening above.
+- Drafts for a data protection specialist in `docs/ops/`:
+  - the [runbook](ops/runbook.md)
+  - the [breach procedure](ops/breach-procedure.md): agencies told without delay, ICO within 72 hours where StickHire is controller
+  - the [penetration test scope pack](ops/pentest-scope.md): staging with synthetic data only
+
+**Load test results** (measured, not targets)
+- **Machine:** a 2016 laptop (Intel i7-6820HQ, 4 cores and 8 threads, 16 GB, macOS 12), with the production build, the worker and Postgres in Docker on the same machine.
+- **Run:** 20 synthetic sessions, 5 at a time, on 2026-12-10. All 20 completed, with no errors and no non-200 responses.
+- These are figures from one laptop on one run, not production figures.
+
+| Step | p50 | p95 | max |
+|---|---|---|---|
+| Open the candidate page | 83 ms | 429 ms | 430 ms |
+| Autosave | 38 ms | 98 ms | 128 ms |
+| Telemetry batch (200 events) | 85 ms | 188 ms | 212 ms |
+| Assistant message (placeholder) | 32 ms | 50 ms | 84 ms |
+| Test run, request to result (sandbox) | 4.3 s | 6.4 s | 6.9 s |
+| Submit | 46 ms | 88 ms | 114 ms |
+
+- **Uptime:** 42 health checks during the run, 0 failures, p95 19 ms.
+- **Scoring:** all 20 sessions were scored within 3 seconds of the load ending.
+- **Sandbox:** 60 runs, 3.9 seconds of run time per session.
+- **AI:** about 205 input and 152 output tokens per session. This is an estimate at 4 characters per token, from what a provider would be sent. The assistant is a placeholder, so real replies, and costs, will differ.
+- **Cost per session:** not computed. No prices were supplied, and none are invented. Supply them to the script when the hosting and the AI provider are chosen.
+
+**Why**
+- **Postgres for rate limits:** no Redis to run and secure at pilot scale.
+- **Hashed IPs:** an IP address is personal data.
+- **Report-only first:** one missed inline style would break a page.
+- **Restore codes, not references:** a restore must not resurrect erased data, and the code itself must not identify anyone.
+- **Attempt numbers on runs:** a retry can never double-score.
+
+**Not done**
+- **No cloud resources exist.** Nothing is deployed, and no backups exist yet.
+- **The remote sandbox runner is not built.** Today the worker that runs Docker also holds the database credentials. That is acceptable locally and in CI, and **production is blocked until the separate sandbox host and its runner exist** (ADR 011).
+- **The AI assistant provider** is not chosen. It is an open data-transfer risk.
+- **The penetration test** is scoped, not booked. No supplier has been contacted.
+- **Still to record before go-live:** the backup location for `AUTH_SECRET` and `POOLING_KEY`, and the incident log location.
+- **Outcome emails:** if the commit fails after the mail server accepts an email, the email is sent again the next day. Accepted and documented.
+- **Not configured:** a WAF and alerting on `csp.violation` and health checks.
+- The DPIA is not done. Every new document is a draft for a data protection specialist.
+
 ## 2026-12-10: Phase 6, pooling and protection
 
 **Built**

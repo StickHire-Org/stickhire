@@ -5,6 +5,7 @@ import type { Db } from "@/db/client";
 import type { CandidateResult } from "@/lib/candidate-session";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { allowRequest } from "@/lib/request-limits";
 import { resumeCookieName } from "../resume-cookie";
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -30,6 +31,9 @@ export async function candidateRoute<T>(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const { token } = await params;
+  if (!(await allowRequest("candidateApiIp", [["candidateApiToken", token]]))) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
   const secret = (await cookies()).get(resumeCookieName(token))?.value ?? null;
 
   let body: unknown = null;

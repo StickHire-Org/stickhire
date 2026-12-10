@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ActionForm } from "@/components/action-form";
+import { TooManyRequests } from "@/components/too-many";
 import { db } from "@/db/client";
 import { viewCandidateLink } from "@/lib/candidate-links";
 import { loadWorkspace } from "@/lib/candidate-session";
 import { LANGUAGE_CONFIG } from "@/lib/sandbox/languages";
 import { buildNotice, NOTICE_VERSION } from "@/lib/candidate-notice";
+import { allowRequest } from "@/lib/request-limits";
 import { startAction } from "./actions";
 import { resumeCookieName } from "./resume-cookie";
 import { Workspace } from "./workspace";
@@ -30,6 +32,7 @@ const STOPPED: Record<string, { heading: string; body: string }> = {
 
 export default async function CandidatePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  if (!(await allowRequest("candidateLinkIp"))) return <TooManyRequests />;
   const resumeSecret = (await cookies()).get(resumeCookieName(token))?.value ?? null;
   const view = await viewCandidateLink(db(), token, resumeSecret);
 

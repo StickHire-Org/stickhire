@@ -44,6 +44,7 @@ export type AuditAction =
   | "outcomes.reports_given_viewed"
   | "erasure.requested"
   | "erasure.completed"
+  | "erasure.reapplied"
   | "erasure_requests.viewed"
   | "erasure_requests.overview_viewed"
   | "pooling.copied"

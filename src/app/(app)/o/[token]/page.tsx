@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { TooManyRequests } from "@/components/too-many";
 import { db } from "@/db/client";
 import { OUTCOME_REASONS, OUTCOME_RESULTS } from "@/db/schema";
 import { formatDay } from "@/lib/london";
 import { REASON_LABELS, RESULT_DEFINITIONS, RESULT_LABELS } from "@/lib/outcome-wording";
 import { viewOutcomeLink } from "@/lib/outcomes";
+import { allowRequest } from "@/lib/request-limits";
 import { answerAction } from "./actions";
 import { AnswerForm } from "./answer-form";
 
@@ -17,6 +19,7 @@ export const metadata: Metadata = { title: "Placement outcome: StickHire", refer
  */
 export default async function OutcomeLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  if (!(await allowRequest("outcomeLinkIp"))) return <TooManyRequests />;
   const view = await viewOutcomeLink(db(), token);
 
   if (!view) {

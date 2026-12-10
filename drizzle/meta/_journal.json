@@ -99,6 +99,20 @@
       "when": 1796871002768,
       "tag": "0013_pooling_protection_security",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796872741616,
+      "tag": "0014_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796872743786,
+      "tag": "0015_hardening_security",
+      "breakpoints": true
     }
   ]
 }

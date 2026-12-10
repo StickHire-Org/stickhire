@@ -61,6 +61,8 @@ jobs:
               -v app_password=stickhire_app_ci_only -v dbname="$db" -f scripts/db/app-role.sql
           done
 
+      - name: Dependency audit (high and critical fail; exceptions need a reason and an expiry)
+        run: pnpm audit:check
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Check migrations match the schema
@@ -74,7 +76,7 @@ jobs:
       - run: pnpm db:migrate
       # The sandbox tests and the worker run candidate code in these images.
       - name: Pull sandbox images
-        run: docker pull python:3.12-alpine && docker pull node:22-alpine
+        run: pnpm sandbox:pull
       - name: Unit and integration tests
         run: pnpm test
 

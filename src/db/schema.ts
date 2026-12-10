@@ -568,6 +568,11 @@ export const codeRuns = pgTable(
     output: text("output"),
     createdAt: createdAt(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // Phase 7: when the runner claimed it, and how many times. A run whose
+    // runner stopped is claimed again (submission runs, up to a limit); a
+    // late result from the old claim is ignored (see processNextRun).
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
   },
   (t) => [
     sessionFk("code_runs_session_fk", t),
@@ -948,6 +953,40 @@ export const erasureRequests = pgTable(
       .where(sql`erased_at IS NULL`),
     index("erasure_requests_agency_idx").on(t.agencyId, t.requestedAt),
   ],
+);
+
+/**
+ * Phase 7: a short-lived record that an erasure happened, so it can be
+ * re-applied if a backup taken before it is ever restored. Holds a keyed
+ * code of the agency and candidate reference (never the reference itself)
+ * and is deleted a little after backups expire (ADR 011).
+ */
+export const erasureRestoreCodes = pgTable("erasure_restore_codes", {
+  requestId: uuid("request_id")
+    .primaryKey()
+    .references(() => erasureRequests.id, { onDelete: "cascade" }),
+  code: varchar("code", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Rate limits (Phase 7, ADR 011)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fixed-window request counters. The key is a keyed hash (of an IP
+ * address, an email address or a link token), never the value itself.
+ * Old windows are deleted by the daily retention job.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    bucket: varchar("bucket", { length: 40 }).notNull(),
+    keyHash: bytea("key_hash").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull().default(1),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.keyHash, t.windowStart] }), index("rate_limits_window_idx").on(t.windowStart)],
 );
 
 // ---------------------------------------------------------------------------

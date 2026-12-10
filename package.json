@@ -21,14 +21,18 @@
     "create-agency": "tsx --env-file-if-exists=.env scripts/create-agency.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "worker": "tsx --env-file-if-exists=.env src/jobs/worker.ts"
+    "worker": "tsx --env-file-if-exists=.env src/jobs/worker.ts",
+    "audit:check": "tsx scripts/check-audit.ts",
+    "erasure:restore": "tsx --env-file-if-exists=.env scripts/erasure-restore.ts",
+    "sandbox:pull": "tsx scripts/pull-images.ts",
+    "load:test": "tsx --env-file-if-exists=.env scripts/load-test.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
     "drizzle-orm": "^0.45",
     "next": "16.5.1",
     "next-auth": "5.0.0-beta.32",
-    "nodemailer": "^8",
+    "nodemailer": "^10.6.6",
     "pg": "^8.23.1",
     "pg-boss": "^12",
     "react": "19",
@@ -48,5 +52,10 @@
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "vitest": "^5"
+  },
+  "pnpm": {
+    "overrides": {
+      "nodemailer": "^10.6.6"
+    }
   }
 }

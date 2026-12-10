@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // The marketing landing page (docs/design/stickhire-design/site-spec.md).
 

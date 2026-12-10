@@ -7,7 +7,12 @@ import type { Language } from "@/db/schema";
  */
 export interface LanguageConfig {
   label: string;
-  /** Docker image. Pinned by digest before production (Phase 7). */
+  /**
+   * Docker image, pinned by digest (the multi-platform index), so a
+   * changed or tampered tag can never be pulled. To update: look up the new
+   * digest with `docker buildx imagetools inspect <tag>`, change it here,
+   * and run the sandbox tests.
+   */
   image: string;
   solutionFile: string;
   testsFile: string;
@@ -21,7 +26,7 @@ export interface LanguageConfig {
 export const LANGUAGE_CONFIG: Record<Language, LanguageConfig> = {
   python: {
     label: "Python 3.12",
-    image: "python:3.12-alpine",
+    image: "python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612",
     solutionFile: "solution.py",
     testsFile: "test_solution.py",
     hiddenTestsFile: "test_hidden.py",
@@ -42,7 +47,7 @@ export const LANGUAGE_CONFIG: Record<Language, LanguageConfig> = {
   },
   javascript: {
     label: "JavaScript (Node.js 22)",
-    image: "node:22-alpine",
+    image: "node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498",
     solutionFile: "solution.js",
     testsFile: "solution.test.js",
     hiddenTestsFile: "hidden.test.js",

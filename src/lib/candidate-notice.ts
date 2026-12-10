@@ -18,7 +18,8 @@
 
 // draft-2 (Phase 5): placement records, their retention, and who decides.
 // draft-3 (Phase 6): pooled records, assessment retention, erasure, backups.
-export const NOTICE_VERSION = "2026-12-10-draft-3";
+// draft-4 (Phase 7): erasures are re-applied if a backup is restored.
+export const NOTICE_VERSION = "2026-12-10-draft-4";
 
 /** How long placement and outcome records are kept after the rebate window ends (ADR 009). */
 export const PLACEMENT_RETENTION_MONTHS = 12;
@@ -102,7 +103,7 @@ export function buildNotice(f: NoticeFacts): NoticeSection[] {
         `Your assessment record, scores, integrity flags and the recruiter's marks: deleted ${f.assessmentRetentionMonths} months after the assessment ends, or later if you were hired, when your placement record is deleted.`,
         `Your placement record (start date, whether you stayed, and any reason): deleted ${PLACEMENT_RETENTION_MONTHS} months after the rebate window ends.`,
         `Records of who saw or changed your data (the audit log): deleted after ${AUDIT_RETENTION_MONTHS} months.`,
-        `Deleted data can remain in backups for up to ${BACKUP_RETENTION_DAYS} days, after which it is gone.`,
+        `Deleted data can remain in backups for up to ${BACKUP_RETENTION_DAYS} days, after which it is gone. If a backup is ever restored, any deletion made since that backup is carried out again.`,
       ],
     },
     {
