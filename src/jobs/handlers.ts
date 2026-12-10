@@ -97,10 +97,15 @@ export async function finalizeExpiredSessions(database: Db, now = new Date()): P
   return ended.rows.length;
 }
 
-/** Deletes data past its retention period and records what was deleted in each agency's audit log. Daily. */
+/**
+ * Deletes data past its retention period and records what was deleted in
+ * each agency's audit log. Daily. The rules are in purge_expired_data()
+ * (drizzle/0011): telemetry after 90 days, work after the agency's
+ * setting, placements and their outcomes 12 months after the window ends.
+ */
 export async function purgeExpiredData(database: Db, now = new Date()) {
-  const purged = await database.execute<{ agency_id: string; telemetry_deleted: string; work_deleted: string }>(
-    sql`select agency_id, telemetry_deleted, work_deleted from purge_expired_data(${now})`,
+  const purged = await database.execute<{ agency_id: string; telemetry_deleted: string; work_deleted: string; placements_deleted: string }>(
+    sql`select agency_id, telemetry_deleted, work_deleted, placements_deleted from purge_expired_data(${now})`,
   );
   for (const row of purged.rows) {
     await withAgency(database, row.agency_id, (tx) =>
@@ -108,7 +113,11 @@ export async function purgeExpiredData(database: Db, now = new Date()) {
         actor: { kind: "system" },
         agencyId: row.agency_id,
         action: "retention.purged",
-        metadata: { telemetryDeleted: Number(row.telemetry_deleted), workDeleted: Number(row.work_deleted) },
+        metadata: {
+          telemetryDeleted: Number(row.telemetry_deleted),
+          workDeleted: Number(row.work_deleted),
+          placementsDeleted: Number(row.placements_deleted),
+        },
       }),
     );
   }
@@ -116,5 +125,6 @@ export async function purgeExpiredData(database: Db, now = new Date()) {
     agencyId: r.agency_id,
     telemetryDeleted: Number(r.telemetry_deleted),
     workDeleted: Number(r.work_deleted),
+    placementsDeleted: Number(r.placements_deleted),
   }));
 }

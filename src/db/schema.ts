@@ -17,6 +17,7 @@ import {
   boolean,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -83,6 +84,12 @@ export const MAX_MARK = 4;
 export const OUTCOME_CHECKPOINTS = ["DAY30", "WINDOW_END"] as const;
 export const OUTCOME_RESULTS = ["STAYED", "LEFT", "REBATE"] as const;
 export const OUTCOME_REASONS = ["skills", "fit", "left_for_other_offer", "client_change", "other"] as const;
+export type OutcomeCheckpoint = (typeof OUTCOME_CHECKPOINTS)[number];
+export type OutcomeResult = (typeof OUTCOME_RESULTS)[number];
+export type OutcomeReason = (typeof OUTCOME_REASONS)[number];
+/** How an outcome reached StickHire: signed in, or from the button page an outcome email links to. */
+export const OUTCOME_SOURCES = ["app", "email_link"] as const;
+export const PROMPT_KINDS = ["first", "reminder"] as const;
 
 // ---------------------------------------------------------------------------
 // Agencies and staff
@@ -90,6 +97,8 @@ export const OUTCOME_REASONS = ["skills", "fit", "left_for_other_offer", "client
 
 /** How long work product is kept unless the agency chooses otherwise (days). */
 export const DEFAULT_WORK_RETENTION_DAYS = 90;
+/** The agency's rebate window unless it chooses otherwise (days). Copied onto each placement. */
+export const DEFAULT_REBATE_WINDOW_DAYS = 90;
 
 /** A recruitment agency: the data controller for its assessments. */
 export const agencies = pgTable(
@@ -104,9 +113,16 @@ export const agencies = pgTable(
     // Retention for work product and assistant conversation, an agency
     // setting per the compliance framework. Enforced from Phase 3.
     workRetentionDays: integer("work_retention_days").notNull().default(DEFAULT_WORK_RETENTION_DAYS),
+    // Phase 5: the outcome loop. Both are copied onto each placement when
+    // it is recorded, so a later change does not alter old placements.
+    rebateWindowDays: integer("rebate_window_days").notNull().default(DEFAULT_REBATE_WINDOW_DAYS),
+    day30Prompts: boolean("day30_prompts").notNull().default(false),
     createdAt: createdAt(),
   },
-  () => [check("agencies_work_retention_range", sql`work_retention_days BETWEEN 1 AND 365`)],
+  () => [
+    check("agencies_work_retention_range", sql`work_retention_days BETWEEN 1 AND 365`),
+    check("agencies_rebate_window_range", sql`rebate_window_days BETWEEN 1 AND 365`),
+  ],
 );
 
 /**
@@ -644,7 +660,115 @@ export const rubricMarks = pgTable(
   ],
 );
 
-/** What happened after a placement, reported by the agency. */
+// ---------------------------------------------------------------------------
+// The outcome loop (Phase 5, ADR 009)
+// ---------------------------------------------------------------------------
+
+/**
+ * A candidate the agency placed, recorded from their report. Not in the
+ * data schema document: it is needed to know when the rebate window ends.
+ * The window length and the day-30 choice are copied from the agency's
+ * settings when the placement is recorded, and never change afterwards.
+ * Dates are London calendar dates (src/lib/london.ts).
+ */
+export const placements = pgTable(
+  "placements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    // Always set for now; placements without an assessment (an ATS
+    // integration) may come later, as placement_outcomes.session_id allows.
+    sessionId: uuid("session_id").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    rebateWindowDays: integer("rebate_window_days").notNull(),
+    day30Prompt: boolean("day30_prompt").notNull(),
+    windowEndDate: date("window_end_date", { mode: "string" }).notNull(),
+    recordedBy: uuid("recorded_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    sessionFk("placements_session_fk", t),
+    unique("placements_session_key").on(t.sessionId),
+    unique("placements_id_agency_key").on(t.id, t.agencyId),
+    check("placements_window_range", sql`rebate_window_days BETWEEN 1 AND 365`),
+    check("placements_window_end_consistent", sql`window_end_date = start_date + rebate_window_days`),
+    index("placements_agency_idx").on(t.agencyId),
+  ],
+);
+
+/**
+ * A correction to a placement's start date. Placements are never edited:
+ * a correction is a new row, and the latest one is the start date in use.
+ * The window end moves with it; the window length stays as recorded.
+ */
+export const placementCorrections = pgTable(
+  "placement_corrections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    placementId: uuid("placement_id").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    windowEndDate: date("window_end_date", { mode: "string" }).notNull(),
+    correctedBy: uuid("corrected_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "placement_corrections_placement_fk",
+      columns: [t.placementId, t.agencyId],
+      foreignColumns: [placements.id, placements.agencyId],
+    }).onDelete("cascade"),
+    check("placement_corrections_window_range", sql`window_end_date - start_date BETWEEN 1 AND 365`),
+    index("placement_corrections_placement_idx").on(t.placementId, t.createdAt),
+  ],
+);
+
+/**
+ * An outcome email that was sent. The email's link holds a token; only its
+ * SHA-256 hash is stored. Opening the link shows buttons and records
+ * nothing; pressing one records the outcome, once per checkpoint.
+ */
+export const outcomePrompts = pgTable(
+  "outcome_prompts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    placementId: uuid("placement_id").notNull(),
+    checkpoint: varchar("checkpoint", { length: 10 }).notNull(),
+    kind: varchar("kind", { length: 10 }).notNull(),
+    // The checkpoint's date when the email was sent.
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    recipientUserId: uuid("recipient_user_id")
+      .notNull()
+      .references(() => users.id),
+    tokenHash: bytea("token_hash").notNull().unique(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "outcome_prompts_placement_fk",
+      columns: [t.placementId, t.agencyId],
+      foreignColumns: [placements.id, placements.agencyId],
+    }).onDelete("cascade"),
+    check("outcome_prompts_checkpoint_valid", oneOf("checkpoint", OUTCOME_CHECKPOINTS)),
+    check("outcome_prompts_kind_valid", oneOf("kind", PROMPT_KINDS)),
+    // Once per checkpoint, kind and due date: if a start date is corrected,
+    // the checkpoint moves and is asked about again on its new date.
+    unique("outcome_prompts_once_key").on(t.placementId, t.checkpoint, t.kind, t.dueDate),
+  ],
+);
+
+/**
+ * What happened after a placement, reported by the agency. From the data
+ * schema document, plus (Phase 5) the placement it belongs to, who
+ * recorded it and how. Append-only: a correction adds a row, and the
+ * latest row per checkpoint counts.
+ */
 export const placementOutcomes = pgTable(
   "placement_outcomes",
   {
@@ -653,9 +777,14 @@ export const placementOutcomes = pgTable(
     agencyId: uuid("agency_id")
       .notNull()
       .references(() => agencies.id),
+    placementId: uuid("placement_id").notNull(),
     checkpoint: varchar("checkpoint", { length: 10 }).notNull(),
     result: varchar("result", { length: 12 }).notNull(),
     reasonCategory: varchar("reason_category", { length: 20 }),
+    recordedBy: uuid("recorded_by")
+      .notNull()
+      .references(() => users.id),
+    source: varchar("source", { length: 12 }).notNull(),
     reportedAt: timestamp("reported_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -664,13 +793,22 @@ export const placementOutcomes = pgTable(
       columns: [t.sessionId, t.agencyId],
       foreignColumns: [assessmentSessions.sessionId, assessmentSessions.agencyId],
     }),
+    foreignKey({
+      name: "placement_outcomes_placement_fk",
+      columns: [t.placementId, t.agencyId],
+      foreignColumns: [placements.id, placements.agencyId],
+    }).onDelete("cascade"),
     check("placement_outcomes_checkpoint_valid", oneOf("checkpoint", OUTCOME_CHECKPOINTS)),
     check("placement_outcomes_result_valid", oneOf("result", OUTCOME_RESULTS)),
     check(
       "placement_outcomes_reason_valid",
       sql`reason_category IS NULL OR ${oneOf("reason_category", OUTCOME_REASONS)}`,
     ),
+    // A reason goes with "left" and "rebate", never with "stayed".
+    check("placement_outcomes_reason_matches_result", sql`(result = 'STAYED') = (reason_category IS NULL)`),
+    check("placement_outcomes_source_valid", oneOf("source", OUTCOME_SOURCES)),
     index("placement_outcomes_agency_idx").on(t.agencyId),
+    index("placement_outcomes_placement_idx").on(t.placementId, t.reportedAt),
   ],
 );
 

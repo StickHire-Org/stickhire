@@ -12,6 +12,8 @@ export const QUEUES = {
   finalizeSessions: "finalize-sessions",
   /** Deletes data past its retention period. Daily. */
   retention: "retention",
+  /** Emails the outcome questions that are due. Daily at 08:00 London time. */
+  outcomePrompts: "outcome-prompts",
 } as const;
 
 export const PGBOSS_SCHEMA = "pgboss";

@@ -36,7 +36,7 @@ export default async function RoleReportPage({ params }: { params: Promise<{ id:
             <tr>
               <th scope="col">Candidate reference</th>
               <th scope="col">Task</th>
-              <th scope="col">Finished (UTC)</th>
+              <th scope="col">Finished</th>
               <th scope="col">Work score</th>
               <th scope="col">AI collaboration</th>
               <th scope="col">Flags</th>

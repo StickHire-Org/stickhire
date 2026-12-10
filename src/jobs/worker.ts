@@ -5,10 +5,13 @@
  * - Sandbox runs: polls the code_runs queue and runs up to RUNNER_CONCURRENCY at once.
  * - Every minute: ends sessions whose time is up (pg-boss schedule).
  * - Daily at 03:00 UTC: deletes data past retention (pg-boss schedule).
+ * - Daily at 08:00 London time: emails the outcome questions that are due.
  */
 import { PgBoss } from "pg-boss";
 import { createDb } from "@/db/client";
 import { env } from "@/lib/env";
+import { TIME_ZONE } from "@/lib/london";
+import { sendDueOutcomePrompts, smtpMailer } from "@/lib/outcomes";
 import { pullImages, runInSandbox } from "@/lib/sandbox/runner";
 import { finalizeExpiredSessions, processNextRun, purgeExpiredData } from "./handlers";
 import { PGBOSS_SCHEMA, QUEUES } from "./queues";
@@ -27,6 +30,12 @@ async function main() {
   await boss.start();
   await boss.schedule(QUEUES.finalizeSessions, "* * * * *");
   await boss.schedule(QUEUES.retention, "0 3 * * *");
+  await boss.schedule(QUEUES.outcomePrompts, "0 8 * * *", undefined, { tz: TIME_ZONE });
+  const mailer = smtpMailer();
+  await boss.work(QUEUES.outcomePrompts, async () => {
+    const sent = await sendDueOutcomePrompts(db, { mailer, baseUrl: env().AUTH_URL });
+    console.log(`Outcome emails: ${sent} sent`);
+  });
   await boss.work(QUEUES.finalizeSessions, async () => {
     const n = await finalizeExpiredSessions(db);
     if (n) console.log(`Ended ${n} expired session(s)`);

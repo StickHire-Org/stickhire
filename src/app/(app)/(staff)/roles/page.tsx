@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ActionForm, type ActionResult } from "@/components/action-form";
 import { db } from "@/db/client";
 import { createJobRole, listJobRoles } from "@/lib/job-roles";
+import { formatDay, londonToday } from "@/lib/london";
 import { requireUser } from "@/lib/session";
 import { runAction } from "../run-action";
 
@@ -43,7 +44,7 @@ export default async function RolesPage() {
             <tr>
               <th scope="col">Title</th>
               <th scope="col">Status</th>
-              <th scope="col">Created (UTC)</th>
+              <th scope="col">Created</th>
             </tr>
           </thead>
           <tbody>
@@ -53,7 +54,7 @@ export default async function RolesPage() {
                   <Link href={`/roles/${r.id}`}>{r.title}</Link>
                 </td>
                 <td>{r.archived ? "Archived" : "Open"}</td>
-                <td>{r.createdAt.toISOString().slice(0, 10)}</td>
+                <td>{formatDay(londonToday(r.createdAt))}</td>
               </tr>
             ))}
           </tbody>

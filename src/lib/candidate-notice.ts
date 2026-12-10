@@ -16,7 +16,11 @@
  * wording changes; each session records the version that was shown.
  */
 
-export const NOTICE_VERSION = "2026-12-09-draft-1";
+// draft-2 (Phase 5): placement records, their retention, and who decides.
+export const NOTICE_VERSION = "2026-12-10-draft-2";
+
+/** How long placement and outcome records are kept after the rebate window ends (ADR 009). */
+export const PLACEMENT_RETENTION_MONTHS = 12;
 
 /** Not yet chosen: see the architecture document. Shown as-is in the draft. */
 const ASSISTANT_PROVIDER = "[AI assistant provider to be confirmed]";
@@ -69,7 +73,11 @@ export function buildNotice(f: NoticeFacts): NoticeSection[] {
       heading: "How your results are used",
       paragraphs: [
         `A recruiter at ${f.agencyName} reviews your work, a score and any integrity flags. Flags are shown with their reasons, can be dismissed by the recruiter, and never lower your score or reject you automatically. Every decision about you is made by a person.`,
-        "If you are hired, the agency later records whether the placement lasted. StickHire uses these outcomes, with names and agency details removed, to check and improve how well scores line up with outcomes across agencies.",
+        `${f.agencyName} decides who to hire, not StickHire.`,
+        // "In a form that does not show your name", not "anonymised": the
+        // records still carry the reference number, so they can be linked
+        // back to the agency's record of you.
+        `If you are hired, the agency records your start date and, at the end of its rebate window (and possibly after 30 days), whether you are still in the role. If you have left, it also records a reason chosen from a short list, such as "left for another offer". These records are kept for ${PLACEMENT_RETENTION_MONTHS} months after the rebate window ends. StickHire uses them, in a form that does not show your name, to check how well scores line up with outcomes across agencies.`,
       ],
     },
     {
@@ -78,7 +86,7 @@ export function buildNotice(f: NoticeFacts): NoticeSection[] {
         `Timing and volume signals: deleted ${RAW_TELEMETRY_RETENTION_DAYS} days after the assessment ends.`,
         `Your submitted work${f.assistantEnabled ? " and assistant conversation" : ""}: deleted ${f.workRetentionDays} days after the assessment ends.`,
         "Scores and summaries: kept with the agency's record and deleted with it.",
-        "Outcome records with names and agency details removed: kept while the product operates.",
+        `Your placement record (start date, whether you stayed, and any reason): deleted ${PLACEMENT_RETENTION_MONTHS} months after the rebate window ends.`,
       ],
     },
     {

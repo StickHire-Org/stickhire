@@ -2,6 +2,43 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Phase 5, outcome loop
+
+**Built**
+- **Placements.** A recruiter records a placement, with a start date, from the candidate's report. The agency's rebate window (a new setting, default 90 days) and its day-30 choice (a new setting, off by default) are copied onto the placement, so changing the settings later never alters it.
+- **Outcome emails.** A daily job at 08:00 London time emails the recruiter who placed the candidate at the end of the window, and at day 30 if that was on. It sends one reminder after 7 days and stops asking once someone has left. If that recruiter has been deactivated, the email goes to the longest-standing agency admin. Emails carry the role, the candidate reference and the start date, never a name.
+- **A link scanners cannot trigger.** The email link opens a page with the definitions and three buttons. Opening it (a GET) records nothing; only a button press does, once. The audit entry says "via email link". Corrections need sign-in. An integration test and an end-to-end test prove that GET requests record nothing.
+- **Outcomes** are append-only: corrections add a row and the latest counts, with the history shown. Reasons come from a fixed list with no free text: required for "left" and "rebate", refused for "stayed". "Stayed", "Left" and "Rebate" are defined on screen.
+- **Reports given.** The agency sees its own rate on **Outcomes**. StickHire staff see every agency's counts on **Reports given**, through a database function that returns counts only. Both pages are audited.
+- **London time.** Every date and deadline uses Europe/London, including dates on pages built earlier, which used to be shown in UTC.
+- **Only hired people get outcomes.** The report banner and the Outcomes page both say so.
+- `pnpm outcomes:send` runs the email job by hand.
+- [ADR 009](adr/009-outcome-loop.md) records the design.
+
+**Why**
+- The window is copied onto each placement because changing a setting must not silently move existing deadlines.
+- Buttons instead of one-click links, because mail scanners open links on their own.
+- The response rate is watched because agencies may skip reporting failures.
+
+**Retention and notice (confirmed and built)**
+- Placements, their outcomes, sent emails and corrections are deleted 12 months after the window ends, by the daily retention job. The session and its scores are kept.
+- Audit entries for outcomes no longer copy the result or reason, so nothing about the outcome outlives that deletion.
+- **Candidate notice draft-2.** It covers the start date, outcomes and reasons, and their 12-month retention. It says the agency decides who to hire, not StickHire.
+- The records are pseudonymous (they carry the candidate reference), so the notice says "in a form that does not show your name", not "with names and agency details removed".
+- The notice is still a draft for a data protection specialist. Sessions that started earlier keep draft-1, which is recorded on each session.
+- **Start-date corrections.** A correction is a new record with an audit entry, and the placement row is never edited. The window moves with it, and a moved checkpoint is asked about again on its new date.
+- **Retention inventory.** ADR 009 lists every record linked to a candidate and its retention, and five places where these don't fit together.
+
+**Not done**
+- No calibration and no scores-against-outcomes view (Phase 6).
+- **Must decide before any pilot** (ADR 009, "Where these don't fit together"):
+  - scores have no agency retention setting
+  - sessions and links are never deleted
+  - flag notes are free text
+  - the audit log is kept forever and blocks deleting an agency
+  - there is no erasure process yet
+- No ATS integration. Every placement needs a finished assessment.
+
 ## 2026-12-10: Phase 4, scoring and integrity
 
 **Built**

@@ -5,7 +5,10 @@ import {
   assessmentSessions,
   assistantMessages,
   codeRuns,
+  outcomePrompts,
+  placementCorrections,
   placementOutcomes,
+  placements,
   telemetryEvents,
   workFiles,
 } from "@/db/schema";
@@ -46,11 +49,36 @@ describe("agency isolation (row-level security)", () => {
       await ownerDb.insert(workFiles).values({ sessionId, agencyId: agency, file: "solution", content: "x" });
       await ownerDb.insert(assistantMessages).values({ sessionId, agencyId: agency, sender: "candidate", content: "hi" });
       await ownerDb.insert(codeRuns).values({ sessionId, agencyId: agency, kind: "candidate", solution: "", tests: "" });
+      const [placement] = await ownerDb
+        .insert(placements)
+        .values({ sessionId, agencyId: agency, startDate: "2026-01-05", rebateWindowDays: 90, day30Prompt: false, windowEndDate: "2026-04-05", recordedBy: owner })
+        .returning();
+      await ownerDb.insert(outcomePrompts).values({
+        agencyId: agency,
+        placementId: placement!.id,
+        checkpoint: "WINDOW_END",
+        kind: "first",
+        dueDate: "2026-04-05",
+        recipientUserId: owner,
+        tokenHash: Buffer.from(crypto.randomUUID()),
+        sentAt: new Date(),
+        expiresAt: new Date(),
+      });
+      await ownerDb.insert(placementCorrections).values({
+        agencyId: agency,
+        placementId: placement!.id,
+        startDate: "2026-01-06",
+        windowEndDate: "2026-04-06",
+        correctedBy: owner,
+      });
       await ownerDb.insert(placementOutcomes).values({
         sessionId,
         agencyId: agency,
+        placementId: placement!.id,
         checkpoint: "WINDOW_END",
         result: "STAYED",
+        recordedBy: owner,
+        source: "app",
       });
     }
   });
@@ -59,6 +87,10 @@ describe("agency isolation (row-level security)", () => {
     "assessment_sessions",
     "telemetry_events",
     "placement_outcomes",
+    "placements",
+    "outcome_prompts",
+    "placement_corrections",
+    "placement_dates",
     "job_roles",
     "task_templates",
     "task_template_versions",
@@ -109,8 +141,9 @@ describe("agency isolation (row-level security)", () => {
       tx.execute(sql`update assessment_sessions set client_summary = 'x' where session_id = ${sessionB}`),
     );
     expect(updated.rowCount).toBe(0);
+    // placement_outcomes is append-only since Phase 5, so delete from a table the app may delete from.
     const deleted = await withAgency(appDb, a.agency.id, (tx) =>
-      tx.execute(sql`delete from placement_outcomes where session_id = ${sessionB}`),
+      tx.execute(sql`delete from assessment_sessions where session_id = ${sessionB}`),
     );
     expect(deleted.rowCount).toBe(0);
   });

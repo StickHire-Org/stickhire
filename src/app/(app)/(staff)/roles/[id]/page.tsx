@@ -6,6 +6,7 @@ import { getAgencySettings } from "@/lib/agency-settings";
 import { DEFAULT_LINK_TTL_HOURS } from "@/lib/candidate-links";
 import { AppError } from "@/lib/errors";
 import { getJobRole, type LinkStatus } from "@/lib/job-roles";
+import { formatDateTime } from "@/lib/london";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { listTemplateChoices } from "@/lib/task-templates";
@@ -112,7 +113,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                   <th scope="col">Candidate reference</th>
                   <th scope="col">Status</th>
                   <th scope="col">Timing signals</th>
-                  <th scope="col">Link expires (UTC)</th>
+                  <th scope="col">Link expires</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -132,7 +133,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                       )}
                     </td>
                     <td>{l.timingSignalsEnabled ? "On" : "Off (adjustment)"}</td>
-                    <td>{l.expiresAt.toISOString().replace("T", " ").slice(0, 16)}</td>
+                    <td>{formatDateTime(l.expiresAt)}</td>
                     <td>
                       {canInvite && (l.status === "not_started" || l.status === "expired" || l.status === "revoked") && !a.closed && (
                         <ActionForm action={reissueAction} label={`Reissue link for ${l.candidateRef}`}>
