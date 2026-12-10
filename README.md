@@ -14,6 +14,8 @@ Phases 1 to 7 are built:
 - **Phase 6, pooling and protection:** pseudonymous pooled calibration records with a keyed agency code (key outside the database), a staff-only pooled report shown only above its thresholds, erasure requests carried out within the hour (promised within 30 days), an agency setting for keeping assessments and scores (default 24 months, minimum 12), and a 24-month audit log (ADR 010). Pooling is off unless `POOLING_ENABLED=true`.
 - **Phase 7, hardening:** rate limits (hashed IPs, deleted daily), a nonce-based Content Security Policy (report-only until switched to enforce) and HSTS, gVisor required for the sandbox on a deployed server, images pinned by digest, a per-agency sandbox cap, retried runs and scoring that are safe to repeat, erasures re-applied after a backup restore, start-up checks for deployed servers, logs without personal data, a dependency audit in CI, and a load test (ADR 011). The deployment settings, runbook, breach procedure and penetration test scope are drafts; no cloud resources exist yet.
 
+Since Phase 7: **the remote sandbox runner** (ADR 012). Candidate code runs on a separate sandbox host (`pnpm sandbox:serve`) that holds no secrets in its environment. The worker signs each request with an Ed25519 key the host can only verify, over HTTPS with a private CA. While the host is down, runs wait in the queue.
+
 See [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for what is done and what is not.
 
 **Prototype. Synthetic data only** until a DPIA is complete.
@@ -39,6 +41,13 @@ pnpm dev                          # the web app
 pnpm worker                       # in a second terminal: runs candidates' tests in Docker, ends timed-out sessions, deletes expired data
 ```
 
+Locally the worker runs Docker itself. To try the separate sandbox host as in production (ADR 012), run `pnpm sandbox:keys`, then:
+
+- start the host in a terminal without the app's settings: `SANDBOX_VERIFY_KEY=… pnpm sandbox:serve`
+- start the worker with `SANDBOX_URL=http://127.0.0.1:8443 SANDBOX_SIGNING_KEY=… pnpm worker`
+
+The end-to-end tests always run this way.
+
 Open http://localhost:3000 for the marketing landing page, and http://localhost:3000/signin to sign in as `admin@agency-a.example`. The sign-in email arrives in Mailpit at http://localhost:8025.
 
 To try the candidate flow: open **Roles**, then *Synthetic role: Backend Engineer*, and press **Invite candidate**. Open the link it shows in a private browser window to see the candidate notice, then start the task: a Python function with a bug. **Run tests** needs `pnpm worker` running. The AI assistant is a labelled placeholder until a provider is chosen.
@@ -60,7 +69,7 @@ To add a real agency later (after the DPIA): `pnpm create-agency --name "Name" -
 ```sh
 pnpm lint && pnpm typecheck
 pnpm test                         # unit and integration tests (resets the stickhire_test database)
-pnpm build && pnpm test:e2e       # browser tests against the seeded synthetic data; starts the app and the worker
+pnpm build && pnpm test:e2e       # browser tests against the seeded synthetic data; starts the app, the sandbox host and the worker
 ```
 
 The integration tests include real sandbox runs, so Docker must be running. The first run pulls `python:3.12-alpine` and `node:22-alpine`, pinned by digest in `src/lib/sandbox/languages.ts` (`pnpm sandbox:pull`).
@@ -86,6 +95,7 @@ CI (GitHub Actions) runs all of these on every push and pull request, after `pnp
 | `src/lib/job-roles.ts`, `assessments.ts`, `task-templates.ts`, `agency-settings.ts` | The agency flow |
 | `src/lib/candidate-session.ts` | The candidate workspace: autosave, telemetry, test runs, assistant, submit, deadlines |
 | `src/lib/sandbox/` | The Docker sandbox and per-language settings (ADR 005) |
+| `src/sandbox-host/`, `src/lib/sandbox/remote-*.ts` | The sandbox host and the worker's signed, TLS client for it (ADR 012) |
 | `src/jobs/` | The worker: sandbox runs, scoring features once the hidden tests finish, ending timed-out sessions, retention deletion |
 | `src/lib/scoring/` | The scoring rules (ADR 008): features, flags and scores. Pure functions, versioned |
 | `src/lib/reports.ts` | Candidate and role reports, marking, flag review. Each is audited |
@@ -121,6 +131,7 @@ Roles: **agency admin** (team and audit log, plus everything a recruiter does), 
   - [009](docs/adr/009-outcome-loop.md): the outcome loop
   - [010](docs/adr/010-pooling-and-protection.md): pooled calibration records, erasure and retention
   - [011](docs/adr/011-deployment-and-hardening.md): deployment and hardening (deployment settings are a draft)
+  - [012](docs/adr/012-remote-sandbox-runner.md): the remote sandbox runner
 - `docs/ops/` (drafts for a data protection specialist): the [runbook](docs/ops/runbook.md), the [breach procedure](docs/ops/breach-procedure.md) and the [penetration test scope pack](docs/ops/pentest-scope.md).
 - [docs/pooling-terms-draft.md](docs/pooling-terms-draft.md): pooling terms for agencies (draft for a data protection specialist).
 - `docs/design/`: the marketing site design pack (brand rules, page spec with final copy, tokens).

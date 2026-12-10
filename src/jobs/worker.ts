@@ -9,8 +9,10 @@
  * - Hourly: carries out pending erasure requests (promised within 30 days).
  * - Every 5 minutes: works out scores the worker missed. Safe to repeat.
  *
- * On a deployed server (DEPLOY_ENV set) it refuses to start unless the
- * sandbox runs under gVisor (ADR 011).
+ * Candidate code runs on the sandbox host when SANDBOX_URL is set (ADR 012),
+ * and in local Docker otherwise. A deployed worker (DEPLOY_ENV set) refuses
+ * to start without the sandbox host: it holds the database credentials, so
+ * it must never run candidate code itself.
  * - Daily at 04:00 London time, only while pooling is on: copies settled
  *   placements into the pool. The key is read once here and never logged.
  */
@@ -22,21 +24,34 @@ import { processErasureRequests } from "@/lib/erasure";
 import { sendDueOutcomePrompts, smtpMailer } from "@/lib/outcomes";
 import { copyDuePlacements, isErasureRace } from "@/lib/pooling/copy";
 import { poolingEnabled, poolingKey } from "@/lib/pooling/key";
-import { logError, logEvent } from "@/lib/log";
+import { logError, logEvent, logWarn } from "@/lib/log";
+import { readFileSync } from "node:fs";
+import { workerSandbox } from "@/lib/sandbox/remote-config";
+import { remoteRunner, SandboxUnavailable } from "@/lib/sandbox/remote-runner";
 import { dockerRuntimes, pullImages, runInSandbox, sandboxProblems } from "@/lib/sandbox/runner";
-import { finalizeExpiredSessions, processNextRun, purgeExpiredData, recoverMissingScores } from "./handlers";
+import { finalizeExpiredSessions, processNextRun, purgeExpiredData, recoverMissingScores, type Runner } from "./handlers";
 import { PGBOSS_SCHEMA, QUEUES } from "./queues";
 
 const CONCURRENCY = Number(process.env.RUNNER_CONCURRENCY ?? 2);
-const RUNTIME = process.env.SANDBOX_RUNTIME || undefined;
 const POLL_MS = 500;
+/** How long a runner waits after the sandbox host could not take a run. */
+const UNAVAILABLE_WAIT_MS = 5_000;
 
 async function main() {
-  const problems = sandboxProblems(process.env.DEPLOY_ENV, RUNTIME, await dockerRuntimes());
-  if (problems.length) throw new Error(`Unsafe sandbox: ${problems.join("; ")}`);
+  const { config: sandbox, problems } = workerSandbox(process.env);
+  if (!sandbox || problems.length) throw new Error(`Unsafe sandbox: ${problems.join("; ")}`);
+  let runner: Runner;
+  if (sandbox.kind === "remote") {
+    runner = remoteRunner({ url: sandbox.url, signingKey: sandbox.signingKey, ca: sandbox.caFile ? readFileSync(sandbox.caFile) : undefined });
+  } else {
+    // Local development and CI only: workerSandbox() refuses this on a deployed worker.
+    const runtimeProblems = sandboxProblems(process.env.DEPLOY_ENV, sandbox.runtime, await dockerRuntimes());
+    if (runtimeProblems.length) throw new Error(`Unsafe sandbox: ${runtimeProblems.join("; ")}`);
+    console.log("Pulling sandbox images...");
+    await pullImages();
+    runner = (i) => runInSandbox(i, { runtime: sandbox.runtime });
+  }
   const { db, pool } = createDb(env().DATABASE_URL);
-  console.log("Pulling sandbox images...");
-  await pullImages();
 
   const boss = new PgBoss({ connectionString: env().DATABASE_URL, schema: PGBOSS_SCHEMA, migrate: false, createSchema: false });
   boss.on("error", (err) => logError("pgboss.error", err));
@@ -86,19 +101,24 @@ async function main() {
   }
 
   let stopping = false;
-  const runner = (i: Parameters<typeof runInSandbox>[0]) => runInSandbox(i, { runtime: RUNTIME });
   const loops = Array.from({ length: CONCURRENCY }, async () => {
     while (!stopping) {
       try {
         const worked = await processNextRun(db, runner);
         if (!worked) await new Promise((r) => setTimeout(r, POLL_MS));
       } catch (err) {
+        if (err instanceof SandboxUnavailable) {
+          logWarn("sandbox.unavailable", { reason: err.message });
+          await new Promise((r) => setTimeout(r, UNAVAILABLE_WAIT_MS));
+          continue;
+        }
         logError("run_loop.failed", err);
         await new Promise((r) => setTimeout(r, POLL_MS * 4));
       }
     }
   });
-  console.log(`Worker ready: ${CONCURRENCY} sandbox runner(s)${RUNTIME ? `, runtime ${RUNTIME}` : ""}`);
+  const where = sandbox.kind === "remote" ? `sandbox host ${new URL(sandbox.url).host}` : `local Docker${sandbox.runtime ? `, runtime ${sandbox.runtime}` : ""}`;
+  console.log(`Worker ready: ${CONCURRENCY} sandbox runner(s), ${where}`);
 
   const shutdown = async () => {
     stopping = true;

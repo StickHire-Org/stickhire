@@ -47,7 +47,7 @@ These limits are tested against real containers in `tests/integration/sandbox.te
 
 ## Not done yet (Phase 7, hardening)
 
-> Update, Phase 7: done or decided in [ADR 011](011-deployment-and-hardening.md). gVisor is required on deployed servers, images are pinned by digest, and runs are capped per agency. The separate sandbox host is specified there, but its remote runner is not built yet.
+> Update, Phase 7: done or decided in [ADR 011](011-deployment-and-hardening.md). gVisor is required on deployed servers, images are pinned by digest, and runs are capped per agency. The separate sandbox host is specified there, and its remote runner is built ([ADR 012](012-remote-sandbox-runner.md)).
 
 - Run containers under gVisor (`SANDBOX_RUNTIME=runsc`, already supported by the worker) or in a separate host or VM, so a container escape does not reach the database.
 - Pin images by digest, not by tag.

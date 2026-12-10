@@ -85,11 +85,44 @@ Backups keep deleted data for up to 35 days. **A restore must re-apply every era
 
 ## 7. Sandbox
 
-- The worker refuses to start on a deployed server without gVisor (`SANDBOX_RUNTIME=runsc` and the runtime installed in Docker).
+Candidate code runs only on the sandbox host (ADR 012). The worker reaches it over HTTPS and signs each request.
+
+**Setting up the sandbox host:**
+
+1. Use its own instance with Docker and gVisor (`runsc`), in a private subnet. Its security group allows inbound connections only from the worker's security group, and no egress except its log endpoint.
+2. Load the pinned images at deploy time: `pnpm sandbox:pull` while the image is built, never at run time. The host refuses to start if one is missing.
+3. Issue its certificate from the private CA, with the host's internal DNS name as the subject alternative name.
+   - Install the certificate and key as root-owned files, the key readable only by the server process.
+   - Set `SANDBOX_TLS_CERT_FILE` and `SANDBOX_TLS_KEY_FILE` to their paths.
+4. Set `SANDBOX_VERIFY_KEY` (public) and `SANDBOX_RUNTIME=runsc`. Set nothing else secret: the host refuses to start with any of the app's secrets in its environment.
+5. Start it with `pnpm sandbox:serve` and check that `GET /health` answers `{"ok":true}` from the worker's network.
+
+**On the worker:**
+
+- Set `SANDBOX_URL` (https, the host's internal name), `SANDBOX_CA_FILE` (the private CA's certificate) and `SANDBOX_SIGNING_KEY`. The signing key comes from Secrets Manager.
+- The worker refuses to start on a deployed server without them.
+
+**Keys and certificates:**
+
+- **New key pair:** run `pnpm sandbox:keys`. Put the signing key in the worker's secret, and the verify key in the sandbox host's settings. Deploy the sandbox host first, then the worker; runs queued in between wait.
+- **Certificate renewal:** issue a new certificate before the old one expires. Replace the files and restart the sandbox host.
+- **If the sandbox host is compromised:** stop it, revoke its certificate, and rebuild it from the image. It holds no secret that unlocks anything else; the signing key stays on the worker.
+- **If the worker is compromised:** rotate the key pair as well as the worker's other secrets.
+
+**When the sandbox host is down:**
+
+- The worker logs `sandbox.unavailable` every 5 seconds per runner.
+- Runs go back to the queue without using an attempt; candidates see their run as queued.
+- Nothing is lost. When the host is back, the queue drains.
+- `signature refused` in the log means the key pair doesn't match.
+
+**Other points:**
+
+- The sandbox host refuses to start on a deployed server without gVisor (`SANDBOX_RUNTIME=runsc` and the runtime installed in Docker), and without its TLS files.
 - To update a sandbox image:
   1. Change the digest in `src/lib/sandbox/languages.ts`.
   2. Run `pnpm sandbox:pull` and the sandbox integration tests.
-  3. Deploy.
+  3. Rebuild the sandbox host's image with the new images, and deploy it.
 - Stuck submission runs are requeued automatically, up to 3 attempts. Missed scores are recovered every 5 minutes. Neither needs manual action.
 
 ## 8. Load test (staging only)

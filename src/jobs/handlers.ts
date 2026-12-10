@@ -8,6 +8,7 @@ import { poolingEnabled } from "@/lib/pooling/key";
 import { afterSessionEnded, DEADLINE_GRACE_SECONDS } from "@/lib/candidate-session";
 import type { HiddenTestsResult } from "@/lib/scoring/features";
 import { storeSessionFeatures } from "@/lib/scoring/store";
+import { SandboxUnavailable } from "@/lib/sandbox/remote-runner";
 import { runInSandbox, type SandboxInput, type SandboxResult } from "@/lib/sandbox/runner";
 
 /**
@@ -19,7 +20,9 @@ export type Runner = (input: SandboxInput) => Promise<SandboxResult>;
 
 /**
  * Claims the oldest queued code run (any agency) and runs it in the
- * sandbox. Returns false when the queue is empty.
+ * sandbox. Returns false when the queue is empty. Throws
+ * SandboxUnavailable, after putting the run back in the queue, when the
+ * sandbox host could not take it.
  *
  * For a candidate's own run, RUN and TEST_RESULT telemetry events are
  * written from the result, on the server, so the candidate's browser
@@ -66,6 +69,12 @@ export async function processNextRun(
       hidden: run.run.kind === "submission",
     });
   } catch (err) {
+    if (err instanceof SandboxUnavailable) {
+      // The code never ran (ADR 012): back to the queue, attempt given back.
+      // Rethrown so the worker loop waits before claiming again.
+      await database.execute(sql`select release_code_run(${job.run_id}, ${job.attempt})`);
+      throw err;
+    }
     logError("sandbox.failed", err, { runId: job.run_id });
     result = { status: "error", passCount: 0, failCount: 0, durationMs: 0, output: "The sandbox could not run this code." };
   }

@@ -176,6 +176,20 @@ export async function pullImages(): Promise<void> {
   }
 }
 
+/** Pinned images that are not on this machine yet. */
+export async function missingImages(): Promise<string[]> {
+  const missing: string[] = [];
+  for (const { image } of Object.values(LANGUAGE_CONFIG)) {
+    const present = await new Promise<boolean>((resolve) => {
+      const p = spawn("docker", ["image", "inspect", image], { stdio: "ignore" });
+      p.on("close", (code) => resolve(code === 0));
+      p.on("error", () => resolve(false));
+    });
+    if (!present) missing.push(image);
+  }
+  return missing;
+}
+
 /**
  * On a deployed server the sandbox must run under gVisor (ADR 011). Given
  * DEPLOY_ENV, SANDBOX_RUNTIME and the runtimes Docker reports, returns
