@@ -2,6 +2,40 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Phase 4, scoring and integrity
+
+**Built**
+- **Rubric markers.** Each rubric criterion is marked by the hidden tests (the share that pass) or by a recruiter (0 to 4), chosen per criterion in the template form. A template is refused if a criterion relies on hidden tests it does not have. Criteria saved before this phase are marked by a recruiter.
+- **Work score.** It is the weighted sum out of 100, shown only when every criterion has a mark. Until then it reads "Incomplete", with the points so far, what they are worth, and no total. If the hidden tests error or time out, the criterion passes to a recruiter instead of scoring 0.
+- **AI-collaboration score.** It averages two parts: testing after inserting assistant code, and reworking inserted code. Prompt specificity is shown as information only. Handling of flawed suggestions is "not measured". The score is "not applicable" when the assistant was not available, not used, or its code was not inserted.
+- **Integrity flags.**
+  - Two rules, applied only when timing signals were on: paste ratio over 40% (with at least 200 characters pasted) and very even typing rhythm (standard deviation under 2 ms over 100 key gaps).
+  - Each flag starts "Worth a look", lists possible innocent causes (voice dictation, assistive technology, pasting from the candidate's own notes, and more) and says it changes no score. A test scans the wording and the report pages for words that imply cheating.
+  - Time away from the page is information only.
+- **Stored features.** The worker works out features and flags once the hidden tests finish, or at the end of the session if the task has none. They are stored with a rules version (`rules-1`), because raw telemetry is deleted after 90 days.
+- **Append-only human decisions.** Recruiter marks and flag decisions add rows and never overwrite. The latest counts, and the history is shown. The app role cannot edit or delete marks, decisions, features or flags.
+- **Notes box** in the candidate workspace. Its placeholder asks candidates to leave out personal details (name, email, phone).
+- **Reports for agency staff only:**
+  - a printable candidate report
+  - a role report (unranked, in the order candidates finished)
+  - a "Flags to review" queue
+- Every report opens with "Prototype rules, not validated. A person makes the decision." Opening a report, marking and reviewing are audited. New permissions: `reports.view` and `work.mark` (agency admin and recruiter).
+- [ADR 008](adr/008-rules-based-scoring-and-integrity-flags.md) records the design.
+
+**Why**
+- No solely automated decisions: a person marks what the tests cannot, a person reviews every flag, and flags never feed a score.
+- Rules-based and versioned, so every number can be explained and reproduced.
+
+**Retention of notes**
+- Notes follow the work-product (submission) rule: the agency's work retention setting, default 90 days. They do not follow the 90-day raw-telemetry rule, because notes are assessed work, like the code. Features, flags, marks and decisions are kept with the agency record, per the compliance framework.
+
+**Not done**
+- No calibration. The thresholds have not been validated, and no outcome data exists yet (Phase 5).
+- Handling of flawed suggestions is not measured.
+- If the worker dies during a hidden-test run, that session's features are not worked out, and the report says "Not worked out yet". A retry job is for Phase 7.
+- Candidates see no results in the app. Candidate access and review requests go to the agency's privacy contact.
+- Prompt specificity is a simple name match. It is information only.
+
 ## 2026-12-09: Phase 3, sandbox and telemetry
 
 **Built**
