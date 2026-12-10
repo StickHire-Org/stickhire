@@ -153,5 +153,5 @@ They are recorded as an error, as before. A result is accepted only if it matche
 
 - **No cloud resources exist.** That includes the sandbox host machine, its security groups, the private CA and the certificates.
 - **Certificate issuing and rotation** are manual (runbook) until the private CA is chosen: AWS Private CA, or a small offline CA.
-- **No alert yet** on `sandbox.unavailable` or on a growing queue. While the host is down, runs wait in the queue and candidates see their run as queued.
+- **Alerts** were added afterwards in [ADR 013](013-sandbox-outage-alerts.md): an email when the host is down for 2 minutes or a run has waited more than 5.
 - **The nonce list is in memory.** If the host restarts within the 60-second window, a captured request could be replayed once. It would only re-run code the worker already sent. Accepted.

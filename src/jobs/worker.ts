@@ -8,6 +8,8 @@
  * - Daily at 08:00 London time: emails the outcome questions that are due.
  * - Hourly: carries out pending erasure requests (promised within 30 days).
  * - Every 5 minutes: works out scores the worker missed. Safe to repeat.
+ * - Every minute: checks the sandbox host and the run queue, and emails
+ *   OPS_ALERT_EMAIL about outages (ADR 013). Required on a deployed worker.
  *
  * Candidate code runs on the sandbox host when SANDBOX_URL is set (ADR 012),
  * and in local Docker otherwise. A deployed worker (DEPLOY_ENV set) refuses
@@ -27,7 +29,8 @@ import { poolingEnabled, poolingKey } from "@/lib/pooling/key";
 import { logError, logEvent, logWarn } from "@/lib/log";
 import { readFileSync } from "node:fs";
 import { workerSandbox } from "@/lib/sandbox/remote-config";
-import { remoteRunner, SandboxUnavailable } from "@/lib/sandbox/remote-runner";
+import { checkSandbox } from "@/lib/ops-alerts";
+import { remoteRunner, SandboxUnavailable, sandboxHealthy } from "@/lib/sandbox/remote-runner";
 import { dockerRuntimes, pullImages, runInSandbox, sandboxProblems } from "@/lib/sandbox/runner";
 import { finalizeExpiredSessions, processNextRun, purgeExpiredData, recoverMissingScores, type Runner } from "./handlers";
 import { PGBOSS_SCHEMA, QUEUES } from "./queues";
@@ -39,10 +42,15 @@ const UNAVAILABLE_WAIT_MS = 5_000;
 
 async function main() {
   const { config: sandbox, problems } = workerSandbox(process.env);
+  const alertTo = process.env.OPS_ALERT_EMAIL || null;
+  if (process.env.DEPLOY_ENV && !alertTo) problems.push("OPS_ALERT_EMAIL must be set on a deployed worker, for outage alerts");
   if (!sandbox || problems.length) throw new Error(`Unsafe sandbox: ${problems.join("; ")}`);
   let runner: Runner;
+  let probe: (() => Promise<boolean>) | null = null;
   if (sandbox.kind === "remote") {
-    runner = remoteRunner({ url: sandbox.url, signingKey: sandbox.signingKey, ca: sandbox.caFile ? readFileSync(sandbox.caFile) : undefined });
+    const ca = sandbox.caFile ? readFileSync(sandbox.caFile) : undefined;
+    runner = remoteRunner({ url: sandbox.url, signingKey: sandbox.signingKey, ca });
+    probe = () => sandboxHealthy(sandbox.url, ca);
   } else {
     // Local development and CI only: workerSandbox() refuses this on a deployed worker.
     const runtimeProblems = sandboxProblems(process.env.DEPLOY_ENV, sandbox.runtime, await dockerRuntimes());
@@ -76,6 +84,10 @@ async function main() {
   await boss.work(QUEUES.scoreRecovery, async () => {
     const n = await recoverMissingScores(db);
     if (n) logEvent("scores.recovered", { sessions: n });
+  });
+  await boss.schedule(QUEUES.sandboxWatch, "* * * * *");
+  await boss.work(QUEUES.sandboxWatch, async () => {
+    await checkSandbox(db, { probe, mailer: alertTo ? mailer : null, to: alertTo });
   });
   await boss.schedule(QUEUES.erasure, "0 * * * *");
   await boss.work(QUEUES.erasure, async () => {

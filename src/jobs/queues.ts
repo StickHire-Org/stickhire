@@ -18,6 +18,8 @@ export const QUEUES = {
   scoreRecovery: "score-recovery",
   /** Carries out pending erasure requests. Hourly; promised within 30 days. */
   erasure: "erasure",
+  /** Checks the sandbox host and the run queue, and sends outage alerts (ADR 013). Every minute. */
+  sandboxWatch: "sandbox-watch",
   /** Copies settled placements into the pool. Daily, only while pooling is on. */
   poolingCopy: "pooling-copy",
 } as const;

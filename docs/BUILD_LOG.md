@@ -2,6 +2,29 @@
 
 One entry per phase: date, what was built, why, and what is not done.
 
+## 2026-12-10: Sandbox outage alerts
+
+**Built**
+- **A check every minute in the worker** (`sandbox-watch`) of the sandbox host's health, over the same TLS check, and of the run queue across agencies (`run_queue_stats()`, counts only).
+- **Two alerts**, emailed to `OPS_ALERT_EMAIL` through the existing mail setup:
+  - "Sandbox host is not answering": after 2 minutes of failed health checks
+  - "Candidate test runs are stuck in the queue": a run has waited more than 5 minutes. This also catches a key pair that doesn't match.
+
+  Each sends one email when it fires, a reminder every hour while it lasts, and one email when it clears. A blip sends nothing.
+- **No personal data in alerts:** counts and times only, never a candidate, agency, run or code (tested).
+- **No duplicate emails:** state lives in `ops_alerts` (one row per alert), and each email is sent with the row locked. Three workers checking at once send one email (tested).
+- **A deployed worker refuses to start without `OPS_ALERT_EMAIL`.** Locally, alerts are logged only.
+- **A heartbeat log line** (`sandbox_watch.checked`) for a CloudWatch alarm that catches a dead worker. It is documented in the runbook, not created.
+- 6 integration tests. [ADR 013](adr/013-sandbox-outage-alerts.md) records the design.
+
+**Why**
+- **Email:** no new sub-processor, and it is enough for one founder at pilot scale.
+- **The queue alert alongside the health check:** the host can answer health checks while every run fails.
+
+**Not done**
+- **The CloudWatch heartbeat alarm.** It is to be created with the rest of the infrastructure.
+- **No escalation** beyond email.
+
 ## 2026-12-10: The remote sandbox runner (after Phase 7)
 
 **Built**

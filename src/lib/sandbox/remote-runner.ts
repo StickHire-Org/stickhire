@@ -1,7 +1,7 @@
 import { randomBytes, type KeyObject } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { HEADERS, RUN_PATH, runResponse, signRequest, type RunRequest } from "./remote-protocol";
+import { HEADERS, HEALTH_PATH, RUN_PATH, runResponse, signRequest, type RunRequest } from "./remote-protocol";
 import type { SandboxInput, SandboxResult } from "./runner";
 
 /**
@@ -106,3 +106,22 @@ const CONNECT_ERRORS = new Set([
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
   "ERR_TLS_CERT_ALTNAME_INVALID",
 ]);
+
+/**
+ * Whether the sandbox host answers its health check, over the same TLS
+ * check as runs. Never throws: any failure is "not healthy".
+ */
+export function sandboxHealthy(url: string, ca?: string | Buffer, timeoutMs = 5_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const target = new URL(HEALTH_PATH, url);
+    const get = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const req = get(target, { method: "GET", ...(target.protocol === "https:" ? { ca, minVersion: "TLSv1.2" as const } : {}) }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode === 200));
+      res.on("error", () => resolve(false));
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("timeout")));
+    req.on("error", () => resolve(false));
+    req.end();
+  });
+}

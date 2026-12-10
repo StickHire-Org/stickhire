@@ -109,12 +109,27 @@ Candidate code runs only on the sandbox host (ADR 012). The worker reaches it ov
 - **If the sandbox host is compromised:** stop it, revoke its certificate, and rebuild it from the image. It holds no secret that unlocks anything else; the signing key stays on the worker.
 - **If the worker is compromised:** rotate the key pair as well as the worker's other secrets.
 
+**Alerts (ADR 013).** `OPS_ALERT_EMAIL` gets an email when:
+
+- the sandbox host has not answered its health check for 2 minutes
+- a run has waited in the queue more than 5 minutes
+
+There is a reminder every hour while an alert lasts, and an email when it clears. A deployed worker refuses to start without the address.
+
+**At deployment,** create a CloudWatch metric filter on `"event":"sandbox_watch.checked"` in the worker's log group, and an alarm:
+
+- missing for 5 minutes
+- missing data treated as breaching
+- notifies an SNS topic that emails the same address
+
+This catches a dead worker, which can't send its own alert.
+
 **When the sandbox host is down:**
 
 - The worker logs `sandbox.unavailable` every 5 seconds per runner.
 - Runs go back to the queue without using an attempt; candidates see their run as queued.
 - Nothing is lost. When the host is back, the queue drains.
-- `signature refused` in the log means the key pair doesn't match.
+- `signature refused` in the log means the key pair doesn't match. The host is healthy, so this shows up as the "stuck in the queue" alert, not "not answering".
 
 **Other points:**
 
