@@ -10,8 +10,13 @@ import type { UserRole } from "@/db/schema";
  *   rubric criteria a person marks, and reviews integrity flags. Marks and
  *   flag decisions are recorded under the recruiter's own user ID.
  * - stickhire_staff: StickHire employees. No default access to any
- *   agency's data. The one exception is "reports given": how many outcome
- *   emails each agency answered, as counts only, with no candidate data.
+ *   agency's data. The exceptions hold no candidate data: "reports given"
+ *   (how many outcome emails each agency answered, as counts), the pooled
+ *   report (counts per score band, only above the thresholds), the
+ *   pooling settings, and the list of erasure requests (IDs and dates).
+ *
+ * Erasure requests are raised by agency admins only: the agency is the
+ * controller and decides on a candidate's request.
  *
  * Candidates are not a user role. They reach one assessment through a
  * single-use link (see src/lib/candidate-links.ts).
@@ -30,6 +35,10 @@ export const PERMISSIONS = {
   "work.mark": ["agency_admin", "recruiter"],
   "outcomes.record": ["agency_admin", "recruiter"],
   "outcomes.reports_given_all": ["stickhire_staff"],
+  "erasure.request": ["agency_admin"],
+  "erasure.overview": ["stickhire_staff"],
+  "pooling.report": ["stickhire_staff"],
+  "pooling.manage": ["stickhire_staff"],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

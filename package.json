@@ -17,6 +17,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed-synthetic.ts",
     "outcomes:send": "tsx --env-file-if-exists=.env scripts/send-outcome-prompts.ts",
+    "erasure:run": "tsx --env-file-if-exists=.env scripts/run-erasure.ts",
     "create-agency": "tsx --env-file-if-exists=.env scripts/create-agency.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",

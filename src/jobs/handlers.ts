@@ -1,8 +1,9 @@
 import { eq, sql } from "drizzle-orm";
-import { withAgency } from "@/db/agency-scope";
+import { type Tx, withAgency, withoutAgency } from "@/db/agency-scope";
 import type { Db } from "@/db/client";
 import { assessments, assessmentSessions, codeRuns, taskTemplateVersions, telemetryEvents } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { poolingEnabled } from "@/lib/pooling/key";
 import { afterSessionEnded, DEADLINE_GRACE_SECONDS } from "@/lib/candidate-session";
 import { storeSessionFeatures } from "@/lib/scoring/store";
 import { runInSandbox, type SandboxInput, type SandboxResult } from "@/lib/sandbox/runner";
@@ -97,34 +98,65 @@ export async function finalizeExpiredSessions(database: Db, now = new Date()): P
   return ended.rows.length;
 }
 
+/** What the retention job deleted, per agency (null: entries that belong to no agency). */
+export interface Purged {
+  agencyId: string | null;
+  telemetryDeleted: number;
+  workDeleted: number;
+  placementsDeleted: number;
+  sessionsDeleted: number;
+  linksDeleted: number;
+  auditDeleted: number;
+  erasureRequestsDeleted: number;
+}
+
+const KIND_FIELDS: Record<string, keyof Omit<Purged, "agencyId">> = {
+  telemetry: "telemetryDeleted",
+  work: "workDeleted",
+  placements: "placementsDeleted",
+  sessions: "sessionsDeleted",
+  links: "linksDeleted",
+  audit: "auditDeleted",
+  erasure_requests: "erasureRequestsDeleted",
+};
+
 /**
- * Deletes data past its retention period and records what was deleted in
- * each agency's audit log. Daily. The rules are in purge_expired_data()
- * (drizzle/0011): telemetry after 90 days, work after the agency's
- * setting, placements and their outcomes 12 months after the window ends.
+ * Deletes data past its retention period and records the counts in each
+ * agency's audit log. Daily. The rules are in purge_expired_data()
+ * (drizzle/0013): telemetry after 90 days, work after the agency's
+ * setting, placements 12 months after the window ends, sessions with
+ * their scores after the agency's assessment retention (never while a
+ * placement remains), unstarted links 90 days after expiry, and audit
+ * entries and finished erasure requests after 24 months.
+ *
+ * While pooling is on, a placement with a final outcome is kept until it
+ * has been copied.
  */
-export async function purgeExpiredData(database: Db, now = new Date()) {
-  const purged = await database.execute<{ agency_id: string; telemetry_deleted: string; work_deleted: string; placements_deleted: string }>(
-    sql`select agency_id, telemetry_deleted, work_deleted, placements_deleted from purge_expired_data(${now})`,
+export async function purgeExpiredData(database: Db, now = new Date(), waitForCopy = poolingEnabled()): Promise<Purged[]> {
+  const res = await database.execute<{ agency_id: string | null; kind: string; deleted: string }>(
+    sql`select agency_id, kind, deleted from purge_expired_data(${now}, ${waitForCopy})`,
   );
-  for (const row of purged.rows) {
-    await withAgency(database, row.agency_id, (tx) =>
-      recordAudit(tx, {
-        actor: { kind: "system" },
-        agencyId: row.agency_id,
-        action: "retention.purged",
-        metadata: {
-          telemetryDeleted: Number(row.telemetry_deleted),
-          workDeleted: Number(row.work_deleted),
-          placementsDeleted: Number(row.placements_deleted),
-        },
-      }),
-    );
+  const byAgency = new Map<string | null, Purged>();
+  for (const row of res.rows) {
+    const entry = byAgency.get(row.agency_id) ?? {
+      agencyId: row.agency_id,
+      telemetryDeleted: 0,
+      workDeleted: 0,
+      placementsDeleted: 0,
+      sessionsDeleted: 0,
+      linksDeleted: 0,
+      auditDeleted: 0,
+      erasureRequestsDeleted: 0,
+    };
+    const field = KIND_FIELDS[row.kind];
+    if (field) entry[field] += Number(row.deleted);
+    byAgency.set(row.agency_id, entry);
   }
-  return purged.rows.map((r) => ({
-    agencyId: r.agency_id,
-    telemetryDeleted: Number(r.telemetry_deleted),
-    workDeleted: Number(r.work_deleted),
-    placementsDeleted: Number(r.placements_deleted),
-  }));
+  const purged = [...byAgency.values()];
+  for (const { agencyId, ...counts } of purged) {
+    const audit = (tx: Tx) =>
+      recordAudit(tx, { actor: { kind: "system" }, agencyId, action: "retention.purged", metadata: counts });
+    await (agencyId ? withAgency(database, agencyId, audit) : withoutAgency(database, audit));
+  }
+  return purged;
 }

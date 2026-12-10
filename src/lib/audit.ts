@@ -41,7 +41,14 @@ export type AuditAction =
   | "placement_outcome.recorded"
   | "outcome_prompt.sent"
   | "outcomes.viewed"
-  | "outcomes.reports_given_viewed";
+  | "outcomes.reports_given_viewed"
+  | "erasure.requested"
+  | "erasure.completed"
+  | "erasure_requests.viewed"
+  | "erasure_requests.overview_viewed"
+  | "pooling.copied"
+  | "pooled_report.viewed"
+  | "pooling_settings.changed";
 
 export type AuditActor =
   | { kind: "user"; userId: string; role: UserRole }

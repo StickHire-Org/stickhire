@@ -27,6 +27,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -99,6 +100,15 @@ export const PROMPT_KINDS = ["first", "reminder"] as const;
 export const DEFAULT_WORK_RETENTION_DAYS = 90;
 /** The agency's rebate window unless it chooses otherwise (days). Copied onto each placement. */
 export const DEFAULT_REBATE_WINDOW_DAYS = 90;
+/**
+ * How long assessments and scores are kept after the session ends (months),
+ * an agency setting (Phase 6, ADR 010). The minimum of 12 months leaves time
+ * for a hire to be placed and its rebate window to run; the retention job
+ * also never deletes a session that still has a placement.
+ */
+export const DEFAULT_ASSESSMENT_RETENTION_MONTHS = 24;
+export const MIN_ASSESSMENT_RETENTION_MONTHS = 12;
+export const MAX_ASSESSMENT_RETENTION_MONTHS = 60;
 
 /** A recruitment agency: the data controller for its assessments. */
 export const agencies = pgTable(
@@ -117,11 +127,21 @@ export const agencies = pgTable(
     // it is recorded, so a later change does not alter old placements.
     rebateWindowDays: integer("rebate_window_days").notNull().default(DEFAULT_REBATE_WINDOW_DAYS),
     day30Prompts: boolean("day30_prompts").notNull().default(false),
+    // Phase 6: how long sessions, scores, flags and marks are kept.
+    assessmentRetentionMonths: integer("assessment_retention_months")
+      .notNull()
+      .default(DEFAULT_ASSESSMENT_RETENTION_MONTHS),
     createdAt: createdAt(),
   },
   () => [
     check("agencies_work_retention_range", sql`work_retention_days BETWEEN 1 AND 365`),
     check("agencies_rebate_window_range", sql`rebate_window_days BETWEEN 1 AND 365`),
+    check(
+      "agencies_assessment_retention_range",
+      sql.raw(
+        `assessment_retention_months BETWEEN ${MIN_ASSESSMENT_RETENTION_MONTHS} AND ${MAX_ASSESSMENT_RETENTION_MONTHS}`,
+      ),
+    ),
   ],
 );
 
@@ -686,6 +706,9 @@ export const placements = pgTable(
     recordedBy: uuid("recorded_by")
       .notNull()
       .references(() => users.id),
+    // Phase 6: true once a pooled copy has been made. No date, so the
+    // pooled records cannot be matched to placements by when they were made.
+    copied: boolean("copied").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -809,6 +832,121 @@ export const placementOutcomes = pgTable(
     check("placement_outcomes_source_valid", oneOf("source", OUTCOME_SOURCES)),
     index("placement_outcomes_agency_idx").on(t.agencyId),
     index("placement_outcomes_placement_idx").on(t.placementId, t.reportedAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Pooling and protection (Phase 6, ADR 010)
+// ---------------------------------------------------------------------------
+
+/** Score bands in the pooled records. Bands only: never the score itself. */
+export const SCORE_BANDS = ["0-24", "25-49", "50-74", "75-100"] as const;
+export const WORK_BANDS = [...SCORE_BANDS, "incomplete"] as const;
+export const AI_BANDS = [...SCORE_BANDS, "not_applicable"] as const;
+export type WorkBand = (typeof WORK_BANDS)[number];
+export type AiBand = (typeof AI_BANDS)[number];
+
+/**
+ * Every pooling threshold, in one place. Append-only: a change adds a row
+ * (who, why, when) and the latest row applies. The checks are floors: a
+ * setting can be made stricter here, but loosening one below the approved
+ * value needs a reviewed migration.
+ */
+export const poolingSettings = pgTable(
+  "pooling_settings",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    // The pool must hold at least this many agencies and placements, or the report shows nothing.
+    minAgencies: integer("min_agencies").notNull(),
+    minPlacements: integer("min_placements").notNull(),
+    // Below this many placements in a band, the band shows "too few to say".
+    minPerBand: integer("min_per_band").notNull(),
+    // Only agencies whose "reports given" is at least this share are included.
+    minReportsGivenPercent: integer("min_reports_given_percent").notNull(),
+    // A band where one agency holds more than this share shows "too few to say".
+    maxAgencySharePercent: integer("max_agency_share_percent").notNull(),
+    // Days after a placement's final outcome is first recorded before it is copied.
+    copyAfterDays: integer("copy_after_days").notNull(),
+    // Null only for the first row, written by the migration.
+    changedBy: uuid("changed_by").references(() => users.id),
+    reason: varchar("reason", { length: 300 }).notNull(),
+    createdAt: createdAt(),
+  },
+  () => [
+    check("pooling_settings_min_agencies_floor", sql`min_agencies BETWEEN 5 AND 1000`),
+    check("pooling_settings_min_placements_floor", sql`min_placements BETWEEN 30 AND 100000`),
+    check("pooling_settings_min_per_band_floor", sql`min_per_band BETWEEN 5 AND 10000`),
+    check("pooling_settings_reports_given_floor", sql`min_reports_given_percent BETWEEN 70 AND 100`),
+    check("pooling_settings_agency_share_ceiling", sql`max_agency_share_percent BETWEEN 1 AND 40`),
+    check("pooling_settings_copy_after_floor", sql`copy_after_days BETWEEN 30 AND 365`),
+  ],
+);
+
+/**
+ * A pooled calibration record: pseudonymous, not anonymous. It holds no
+ * session, candidate, agency, template or date field. The agency appears
+ * only as a keyed one-way code (src/lib/pooling/agency-code.ts) whose key
+ * is kept outside the database. The ID is random and there are no
+ * timestamps. The app can add rows but never read them; the only way out
+ * is the thresholded report function (drizzle/0013).
+ */
+export const calibrationRecords = pgTable(
+  "calibration_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyCode: varchar("agency_code", { length: 64 }).notNull(),
+    rulesVersion: varchar("rules_version", { length: 20 }).notNull(),
+    workBand: varchar("work_band", { length: 16 }).notNull(),
+    aiBand: varchar("ai_band", { length: 16 }).notNull(),
+    outcome: varchar("outcome", { length: 12 }).notNull(),
+    reasonCategory: varchar("reason_category", { length: 20 }),
+  },
+  () => [
+    check("calibration_records_agency_code_format", sql`agency_code ~ '^[0-9a-f]{64}$'`),
+    check("calibration_records_work_band_valid", oneOf("work_band", WORK_BANDS)),
+    check("calibration_records_ai_band_valid", oneOf("ai_band", AI_BANDS)),
+    check("calibration_records_outcome_valid", oneOf("outcome", OUTCOME_RESULTS)),
+    check(
+      "calibration_records_reason_valid",
+      sql`reason_category IS NULL OR ${oneOf("reason_category", OUTCOME_REASONS)}`,
+    ),
+    check("calibration_records_reason_matches_outcome", sql`(outcome = 'STAYED') = (reason_category IS NULL)`),
+  ],
+);
+
+export const ERASURE_RESULTS = ["erased", "nothing_found"] as const;
+/** Days within which an erasure is promised. The job itself runs hourly. */
+export const ERASURE_PERIOD_DAYS = 30;
+
+/**
+ * A request to erase one candidate's data, raised by an agency admin
+ * (the controller) for a candidate reference. Once carried out, only the
+ * ID, dates and result remain: the candidate reference is removed.
+ * Who asked is in the audit log.
+ */
+export const erasureRequests = pgTable(
+  "erasure_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id),
+    candidateRef: uuid("candidate_ref"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    // A London date: the request date plus ERASURE_PERIOD_DAYS.
+    dueBy: date("due_by", { mode: "string" }).notNull(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    result: varchar("result", { length: 16 }),
+  },
+  (t) => [
+    check("erasure_requests_result_valid", sql`result IS NULL OR ${oneOf("result", ERASURE_RESULTS)}`),
+    check("erasure_requests_done_consistent", sql`(erased_at IS NULL) = (result IS NULL)`),
+    // Pending: the reference is needed. Done: it is gone.
+    check("erasure_requests_ref_only_while_pending", sql`(erased_at IS NULL) = (candidate_ref IS NOT NULL)`),
+    uniqueIndex("erasure_requests_one_pending_key")
+      .on(t.agencyId, t.candidateRef)
+      .where(sql`erased_at IS NULL`),
+    index("erasure_requests_agency_idx").on(t.agencyId, t.requestedAt),
   ],
 );
 

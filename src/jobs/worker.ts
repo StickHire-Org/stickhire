@@ -6,12 +6,18 @@
  * - Every minute: ends sessions whose time is up (pg-boss schedule).
  * - Daily at 03:00 UTC: deletes data past retention (pg-boss schedule).
  * - Daily at 08:00 London time: emails the outcome questions that are due.
+ * - Hourly: carries out pending erasure requests (promised within 30 days).
+ * - Daily at 04:00 London time, only while pooling is on: copies settled
+ *   placements into the pool. The key is read once here and never logged.
  */
 import { PgBoss } from "pg-boss";
 import { createDb } from "@/db/client";
 import { env } from "@/lib/env";
 import { TIME_ZONE } from "@/lib/london";
+import { processErasureRequests } from "@/lib/erasure";
 import { sendDueOutcomePrompts, smtpMailer } from "@/lib/outcomes";
+import { copyDuePlacements, isErasureRace } from "@/lib/pooling/copy";
+import { poolingEnabled, poolingKey } from "@/lib/pooling/key";
 import { pullImages, runInSandbox } from "@/lib/sandbox/runner";
 import { finalizeExpiredSessions, processNextRun, purgeExpiredData } from "./handlers";
 import { PGBOSS_SCHEMA, QUEUES } from "./queues";
@@ -44,6 +50,28 @@ async function main() {
     const purged = await purgeExpiredData(db);
     console.log(`Retention: ${purged.length} agencies had data deleted`);
   });
+  await boss.schedule(QUEUES.erasure, "0 * * * *");
+  await boss.work(QUEUES.erasure, async () => {
+    const done = await processErasureRequests(db);
+    if (done.length) console.log(`Erasure: ${done.length} request(s) carried out`);
+  });
+  if (poolingEnabled()) {
+    // Fails here, at start-up, if the key is missing or too short.
+    const key = poolingKey();
+    await boss.schedule(QUEUES.poolingCopy, "0 4 * * *", undefined, { tz: TIME_ZONE });
+    await boss.work(QUEUES.poolingCopy, async () => {
+      try {
+        const n = await copyDuePlacements(db, key);
+        console.log(`Pooling: ${n} placement(s) copied`);
+      } catch (err) {
+        // An erasure request arrived mid-run: nothing was copied; tomorrow's run leaves that placement out.
+        if (isErasureRace(err)) console.log("Pooling: skipped, erasure request arrived");
+        else throw err;
+      }
+    });
+  } else {
+    await boss.unschedule(QUEUES.poolingCopy);
+  }
 
   let stopping = false;
   const runner = (i: Parameters<typeof runInSandbox>[0]) => runInSandbox(i, { runtime: RUNTIME });

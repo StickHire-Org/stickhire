@@ -335,8 +335,8 @@ describe("candidate session", () => {
         sql`select metadata from audit_log where action = 'retention.purged' order by id`,
       );
       expect(audit.map((r) => r.metadata)).toEqual([
-        { telemetryDeleted: 0, workDeleted: 5, placementsDeleted: 0 },
-        { telemetryDeleted: 3, workDeleted: 0, placementsDeleted: 0 },
+        { telemetryDeleted: 0, workDeleted: 5, placementsDeleted: 0, auditDeleted: 0, erasureRequestsDeleted: 0, linksDeleted: 0, sessionsDeleted: 0 },
+        { telemetryDeleted: 3, workDeleted: 0, placementsDeleted: 0, auditDeleted: 0, erasureRequestsDeleted: 0, linksDeleted: 0, sessionsDeleted: 0 },
       ]);
     });
   });

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
 // End-to-end tests run against a production build (pnpm build first) and
@@ -31,8 +32,10 @@ export default defineConfig({
     {
       command: `pnpm start -p ${PORT}`,
       url: `${BASE_URL}/signin`,
-      // Magic links must point at the test server.
-      env: { AUTH_URL: BASE_URL },
+      // Magic links must point at the test server. Pooling is switched on
+      // with a throwaway key made for this run (synthetic data only), so
+      // the pooled report page can be tested.
+      env: { AUTH_URL: BASE_URL, POOLING_ENABLED: "true", POOLING_KEY: randomBytes(32).toString("base64") },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
